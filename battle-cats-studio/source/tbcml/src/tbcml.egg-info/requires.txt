@@ -1,0 +1,12 @@
+beautifulsoup4
+cloudscraper
+cryptography
+Pillow
+pycryptodomex
+requests
+ffmpeg-python
+marshmallow-dataclass
+pyyaml
+
+[scripting]
+lief

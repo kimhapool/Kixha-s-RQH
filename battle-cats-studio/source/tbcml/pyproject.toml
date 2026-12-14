@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tbcml"
+authors = [{ name = "fieryhenry" }]
+description = "A modding library for writing Battle Cats mods in Python."
+license = { text = "GPL-3.0-or-later License" }
+readme = "README.md"
+requires-python = ">=3.9"
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Topic :: Software Development :: Libraries",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "License :: OSI Approved :: GPL-3.0-or-later License",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "beautifulsoup4",
+  "cloudscraper",
+  "cryptography",
+  "Pillow",
+  "pycryptodomex",
+  "requests",
+  "ffmpeg-python",
+  "marshmallow-dataclass",
+  "pyyaml",
+]
+dynamic = ["version"]
+keywords = ["battle cats", "modding", "mod"]
+
+[project.optional-dependencies]
+scripting = ["lief"]
+
+[project.urls]
+Homepage = "https://codeberg.org/fieryhenry/tbcml"
+Repository = "https://codeberg.org/fieryhenry/tbcml"
+Issues = "https://codeberg.org/fieryhenry/tbcml/issues"
+Changelog = "https://codeberg.org/fieryhenry/tbcml/raw/branch/master/CHANGELOG.md"
+
+
+[tool.setuptools.dynamic]
+version = { attr = "tbcml.__version__" }
+
+[tool.setuptools]
+package-dir = { "" = "src" }
