@@ -137,7 +137,7 @@ class Tests
         var big = new Pack();
         for (int i = 0; i < 100; i++)
         {
-            var d = new Design();
+            var d = new Design { Title = "Test " + i };
             for (int j = 0; j < 48; j++)
                 d.Steps.Add(new Step(0, 1.1f));
             big.Cards.Add(d);

@@ -76,16 +76,123 @@ internal static class Blocks
             Node.Make(Op.Repeat)
                 .With(Node.Make(Op.Repeat).With(Node.Make(Op.Repeat).With(Node.Make(Op.Stop))))
         );
-        bool rejected = false;
+        Check(Pack.Decode(bad.Encode()).Cards.Count == bad.Cards.Count);
+        var longProgram = new Flow
+        {
+            Scripts =
+            {
+                Node.Make(Op.Hat)
+                    .With(
+                        new Node(Op.Repeat, 0, 0, Node.N(5000)).With(
+                            new Node(Op.Add, 0, 0, Node.N(1))
+                        )
+                    ),
+            },
+        };
+        longProgram.Validate();
+        var longRun = new Machine(longProgram);
+        longRun.Fire(0);
+        Check(longRun.Running == 1);
+        for (int i = 0; i < 30; i++)
+            longRun.Tick(.01f);
+        Check(longRun.Running == 0 && longRun.Vars[0] == 5000);
+        var o = new Original
+        {
+            Id = "Barrage",
+            Title = "Barrage",
+            Features = { 0 },
+            Values = { { 0, 2 }, { 5, 1 } },
+        };
+        o.Capture();
+        var linked = o.Materialize(null);
+        linked.SetNumber(5, -2);
+        linked.SetNumber(0, 1);
+        linked
+            .Code.Scripts.First()
+            .With(
+                Node.Make(Op.Forever)
+                    .With(
+                        Node.Make(Op.Effect, 10),
+                        new Node(Op.Trait, 5, -1),
+                        Node.Make(Op.Effect, 1)
+                    )
+            );
+        var fork = linked.CloneAs("Reverse");
+        fork.Picture = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        );
+        var mix = new Pack
+        {
+            Custom = 91,
+            Edits = { linked },
+            Cards = { fork },
+        };
+        var encoded = mix.EditorBytes();
+        var decoded = Pack.Decode(encoded);
+        Check(
+            decoded.EditorBytes().SequenceEqual(encoded)
+                && decoded.Edits[0].Values()[5] == -2
+                && !linked.Values().ContainsKey(0)
+        );
+        Check(
+            decoded.Cards[0].Source == o.Id
+                && decoded.Cards[0].Id != linked.Id
+                && decoded.Custom == 91
+        );
+        var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cardpack");
         try
         {
-            bad.Encode();
+            Pack.Save(temp, encoded);
+            var disk = Pack.Load(temp);
+            Check(
+                disk.EditorBytes().SequenceEqual(encoded)
+                    && disk.Cards[0].Picture.SequenceEqual(fork.Picture)
+            );
+            disk.Edits[0].SetNumber(5, -3);
+            Pack.Save(temp, disk.EditorBytes());
+            disk = Pack.Load(temp);
+            Check(
+                disk.Edits[0].Values()[5] == -3
+                    && disk.Cards[0].Values()[5] == -2
+                    && disk.Edits[0].Code.Scripts[0].Body.Last().Body.Count == 3
+            );
+            var broken = disk.EditorBytes();
+            broken[8] ^= 1;
+            try
+            {
+                Pack.Save(temp, broken);
+                throw new Exception("overwrote good pack");
+            }
+            catch (InvalidDataException) { }
+            Check(Pack.Load(temp).EditorBytes().SequenceEqual(disk.EditorBytes()));
         }
-        catch (InvalidDataException)
+        finally
         {
-            rejected = true;
+            if (File.Exists(temp))
+                File.Delete(temp);
         }
-        Check(rejected);
+        var shield = new Machine(decoded.Cards[0].Code);
+        int blocks = 0,
+            flips = 0;
+        shield.Act = (id, v) =>
+        {
+            if (id == 10)
+                blocks++;
+        };
+        shield.Modify = (id, v) =>
+        {
+            Check(id == 5 && v == -1);
+            flips++;
+        };
+        shield.Fire(0);
+        for (int frame = 0; frame < 1000; frame++)
+            shield.Tick(.01f);
+        Check(blocks == 1000 && flips == 1000);
+        foreach (var st in Stat.All.Where(s => s.Multiply))
+            Check(st.Limit(-2) == -2);
+        Console.WriteLine(
+            "PASS: 5000 repeats, 1000 no-wait frames, all signed multipliers, mixed original + clone + native + loop byte roundtrip"
+        );
         {
             var src = Pack.Load(oldFile);
             var normalized = src.EditorBytes();

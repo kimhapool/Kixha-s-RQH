@@ -32,8 +32,8 @@ namespace Kixha
             Group = group;
             Key = key;
             Name = name;
-            Min = min;
-            Max = max;
+            Min = mult ? -100000f : min;
+            Max = mult ? 100000f : max;
             Multiply = mult;
             Integer = integer;
             Default = mult ? 1 : 0;
@@ -86,9 +86,22 @@ namespace Kixha
             new Stat(G, "recoilMuiltiplier", "반동", -10, 20, true),
             new Stat(G, "ammoReg", "탄약 재생", 0, 50),
             new Stat(G, "damageAfterDistanceMultiplier", "거리별 피해", .05f, 8, true),
-            new Stat(G, "chargeNumberOfProjectilesTo", "충전 투사체", 0, 24, false, true),
+            new Stat(G, "chargeNumberOfProjectilesTo", "충전 투사체", -100, 100),
             new Stat(G, "chargeSpreadTo", "충전 분산", 0, 3),
             new Stat(G, "chargeRecoilTo", "충전 반동", -20, 20),
+            new Stat(G, "chargeDamageMultiplier", "충전 피해", -100, 100, true),
+            new Stat(G, "chargeSpeedTo", "충전 탄속", -100, 100),
+            new Stat(G, "chargeEvenSpreadTo", "충전 균등 분산", -100, 100),
+            new Stat(G, "smartBounce", "추적 도탄", 0, 100, false, true),
+            new Stat(G, "randomBounces", "무작위 도탄", 0, 100, false, true),
+            new Stat(G, "bulletPortal", "탄환 포털", 0, 100, false, true),
+            new Stat(G, "dragMinSpeed", "저항 최소 속도", -1000, 1000),
+            new Stat(G, "cos", "곡선 비행", -1000, 1000),
+            new Stat(G, "projectileSize", "투사체 크기", -1000, 1000),
+            new Stat(G, "destroyBulletAfter", "탄환 수명 (초)", -1000, 1000),
+            new Stat(G, "forceSpecificAttackSpeed", "고정 발사 간격", -1000, 1000),
+            new Stat(G, "overheatMultiplier", "과열", -1000, 1000),
+            new Stat(G, "timeToReachFullMovementMultiplier", "이동 가속 시간", -100, 100, true),
         };
 
         public float Limit(float v) =>
@@ -173,6 +186,50 @@ namespace Kixha
         }
     }
 
+    // Only IDs and editable values travel with the pack. Special effects resolve
+    // against the local stock card at install time, never an arbitrary type or path.
+    public sealed class Original
+    {
+        public string Id,
+            Title;
+        public int Rarity;
+        public Dictionary<int, float> Values = new Dictionary<int, float>();
+        public List<int> Features = new List<int>();
+        public Design Template;
+
+        public void Capture()
+        {
+            var hat = Node.Make(Op.Hat).At(44, 48);
+            foreach (int feature in Features)
+                hat.With(Node.Make(Op.Native, feature));
+            foreach (var pair in Values.OrderBy(p => p.Key))
+            {
+                var st = Stat.All[pair.Key];
+                if (pair.Value != st.Default)
+                    hat.With(new Node(Op.Trait, pair.Key, st.Limit(pair.Value)));
+            }
+            Template = new Design
+            {
+                Id = Id,
+                Source = Id,
+                Title = Title,
+                Rarity = Rarity,
+                Code = new Flow { Scripts = { hat } },
+            };
+        }
+
+        public Design Materialize(Design edit)
+        {
+            if (edit?.Code != null)
+                return edit.Copy();
+            var d = Template.Copy();
+            if (edit != null)
+                foreach (var step in edit.Steps)
+                    d.SetNumber(step.Id, step.Value);
+            return d;
+        }
+    }
+
     public sealed class Design
     {
         public string Id = Guid.NewGuid().ToString("N"),
@@ -181,7 +238,35 @@ namespace Kixha
         public int Art,
             Rarity;
         public byte[] Picture = Array.Empty<byte>();
+        public string Source = "";
         public Flow Code;
+
+        public Design CloneAs(string title)
+        {
+            var copy = Copy();
+            copy.Id = Guid.NewGuid().ToString("N");
+            copy.Title = title;
+            return copy;
+        }
+
+        public void SetNumber(int key, float value)
+        {
+            var stat = Stat.All[key];
+            var flow = Open();
+            var hat = flow.Scripts.FirstOrDefault(h => h.Kind == Op.Hat && h.Code == 0);
+            if (hat == null)
+            {
+                hat = Node.Make(Op.Hat).At(48, 48);
+                foreach (var root in flow.Scripts)
+                    root.Y += 164;
+                flow.Scripts.Insert(0, hat);
+            }
+            var existing = flow.Initial().Where(b => b.Kind == Op.Trait && b.Code == key).ToArray();
+            foreach (var root in flow.Scripts.Where(n => n.Kind == Op.Hat && n.Code == 0))
+                root.Body.RemoveAll(n => existing.Contains(n));
+            if (value != stat.Default)
+                hat.Body.Insert(0, new Node(Op.Trait, key, stat.Limit(value)));
+        }
 
         public Flow Open()
         {
@@ -312,6 +397,7 @@ namespace Kixha
         public void Validate()
         {
             Valid(Title, 40);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Check(Custom >= 0 && Custom <= 100 && Cards.Count <= 100 && Edits.Count <= 256);
             long size = 0;
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -320,6 +406,10 @@ namespace Kixha
                 bool edit = Edits.Contains(c);
                 Check(ids.Add(Valid(c.Id, 160)) && (edit || Guid.TryParseExact(c.Id, "N", out _)));
                 Valid(c.Title, 48);
+                if (!edit)
+                    Check(names.Add(c.Title.Trim()));
+                Valid(c.Source, 160, true);
+                Check(c.Source == "" || (c.Code != null && (!edit || c.Source == c.Id)));
                 Valid(c.Text, 120, true);
                 Check(
                     c.Art >= 0
@@ -331,7 +421,11 @@ namespace Kixha
                 );
                 if (c.Code != null)
                 {
-                    Check(!edit && c.Steps.Count == 0);
+                    Check(c.Steps.Count == 0 && (!edit || c.Source == c.Id));
+                    if (c.Source == "")
+                        Check(
+                            !c.Code.Scripts.SelectMany(n => n.Walk()).Any(n => n.Kind == Op.Native)
+                        );
                     c.Code.Validate();
                 }
                 size += c.Picture.Length;
@@ -398,8 +492,13 @@ namespace Kixha
             using (var m = new MemoryStream())
             using (var w = new BinaryWriter(m, Utf))
             {
-                bool advanced = Cards.Any(c => c.Code != null);
-                w.Write(advanced ? 0x02454352 : 0x01454352);
+                bool linked = Edits.Any(c => c.Code != null) || Cards.Any(c => c.Source != "");
+                bool advanced = linked || Cards.Any(c => c.Code != null);
+                w.Write(
+                    linked ? 0x03454352
+                    : advanced ? 0x02454352
+                    : 0x01454352
+                );
                 w.Write(Title);
                 w.Write(Custom);
                 foreach (var list in new[] { Cards, Edits })
@@ -408,6 +507,8 @@ namespace Kixha
                     foreach (var c in list)
                     {
                         w.Write(c.Id);
+                        if (linked)
+                            w.Write(c.Source);
                         w.Write(c.Title);
                         w.Write(c.Text);
                         w.Write(c.Art);
@@ -446,7 +547,7 @@ namespace Kixha
             using (var r = new BinaryReader(m, Utf))
             {
                 int magic = r.ReadInt32();
-                Check(magic == 0x01454352 || magic == 0x02454352);
+                Check(magic == 0x01454352 || magic == 0x02454352 || magic == 0x03454352);
                 var p = new Pack { Title = r.ReadString(), Custom = r.ReadInt32() };
                 foreach (var list in new[] { p.Cards, p.Edits })
                 {
@@ -457,6 +558,7 @@ namespace Kixha
                         var c = new Design
                         {
                             Id = r.ReadString(),
+                            Source = magic == 0x03454352 ? r.ReadString() : "",
                             Title = r.ReadString(),
                             Text = r.ReadString(),
                             Art = r.ReadInt32(),
@@ -478,7 +580,7 @@ namespace Kixha
                                     r.ReadInt32()
                                 )
                             );
-                        if (magic == 0x02454352 && r.ReadBoolean())
+                        if (magic != 0x01454352 && r.ReadBoolean())
                             c.Code = Flow.Read(r);
                         list.Add(c);
                     }
@@ -505,6 +607,8 @@ namespace Kixha
             try
             {
                 File.WriteAllBytes(tmp, bytes);
+                if (!Load(tmp).Encode().SequenceEqual(bytes))
+                    throw new InvalidDataException("카드팩 저장 검증 실패");
                 if (File.Exists(path))
                     File.Replace(tmp, path, null);
                 else

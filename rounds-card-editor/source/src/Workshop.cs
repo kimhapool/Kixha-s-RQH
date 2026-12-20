@@ -43,6 +43,7 @@ namespace Kixha
             public int Index,
                 Slot;
             public Rect Area;
+            public bool Append;
             public bool Input,
                 Palette;
             public Vector2 Origin;
@@ -90,7 +91,11 @@ namespace Kixha
         readonly Dictionary<Node, float> lit = new Dictionary<Node, float>();
         readonly List<string> report = new List<string>();
         Design viewing;
-        Design Card => Data.Cards[index];
+        Design Card =>
+            stockEditing == null
+                ? Data.Cards[index]
+                : Data.Edits.FirstOrDefault(c => c.Id == stockEditing.Id && c.Code != null)
+                    ?? stockDraft;
         Flow FlowNow => Card.Open();
 
         void ResetBoard()
@@ -101,6 +106,7 @@ namespace Kixha
             scroll = Vector2.zero;
             sim = null;
             selected = null;
+            reveal = null;
             press = null;
             dragging = null;
             moving = false;
@@ -155,7 +161,7 @@ namespace Kixha
 
         void Custom()
         {
-            if (Data.Cards.Count == 0)
+            if (stockEditing == null && Data.Cards.Count == 0)
             {
                 T(R(346, 124, 828, 72), "어떤 카드로 시작할까요?", 34, white, true, Mid);
                 for (int i = 0; i < 3; i++)
@@ -213,21 +219,50 @@ namespace Kixha
                 }
                 return;
             }
-            index = Mathf.Clamp(index, 0, Data.Cards.Count - 1);
+            if (stockEditing == null)
+                index = Mathf.Clamp(index, 0, Data.Cards.Count - 1);
             var flow = FlowNow;
             if (viewing != Card)
             {
                 viewing = Card;
-                if (flow.Scripts.Any(b => b.Y >= 450) && zoom == 1)
-                    zoom = .88f;
+                if (zoom == 1)
+                {
+                    var extent = flow
+                        .Scripts.Select(root =>
+                            root.Y
+                            + root.Walk()
+                                .Where(b => !b.Expr)
+                                .Sum(b =>
+                                    b.Kind == Op.If ? 164f
+                                    : b.Kind == Op.Forever ? 126f
+                                    : b.Kind == Op.Repeat ? 104f
+                                    : 49f
+                                )
+                        )
+                        .DefaultIfEmpty(0)
+                        .Max();
+                    zoom = Mathf.Clamp((board.height - 30) / Math.Max(1, extent), .69f, 1f);
+                }
             }
-            if (B(R(23, 100, 190, 45), "카드 목록   " + (index + 1) + " / " + Data.Cards.Count))
+            if (stockEditing != null)
             {
-                popup = 4;
-                left.y = index * 86;
+                if (B(R(23, 100, 134, 45), "수치 수정", soft))
+                {
+                    ReturnStock();
+                    return;
+                }
+                B(R(163, 100, 140, 45), "코드 수정", orange);
             }
-            if (B(R(221, 100, 82, 45), "+ 추가", mint))
-                popup = 5;
+            else
+            {
+                if (B(R(23, 100, 190, 45), "카드 목록   " + (index + 1) + " / " + Data.Cards.Count))
+                {
+                    popup = 4;
+                    left.y = index * 86;
+                }
+                if (B(R(221, 100, 82, 45), "+ 추가", mint))
+                    popup = 5;
+            }
             T(R(329, 94, 334, 54), Card.Title, 23, white, true);
             if (selected != null)
             {
@@ -255,12 +290,19 @@ namespace Kixha
                 if (
                     B(
                         R(1186 + j * 157, 100, 151, 45),
-                        j == 0 ? "카드 설정" : "▶  실행 테스트",
+                        j == 0
+                            ? (stockEditing == null ? "카드 설정" : "기본 카드")
+                            : "▶  실행 테스트",
                         side == j ? (j == 0 ? white : mint) : soft
                     )
                 )
                     side = j;
-            if (side == 0)
+            if (side == 0 && stockEditing != null)
+            {
+                if (StockInspector())
+                    return;
+            }
+            else if (side == 0)
                 Inspector();
             else
                 Simulator();
@@ -370,6 +412,8 @@ namespace Kixha
                 report.Clear();
                 lit.Clear();
                 sim.Visit = n => lit[n] = Time.realtimeSinceStartup;
+                sim.Modify = (id, v) => Trace(Stat.All[id].Name + "  " + Stat.All[id].Show(v));
+                sim.Attach = id => Trace(Flow.NativeNames[id]);
                 sim.Act = (id, v) =>
                     Trace(Flow.Actions[id] + (Flow.HasAmount(id) ? "  " + Stat.F(v) : ""));
             }
@@ -458,6 +502,7 @@ namespace Kixha
             {
                 case Op.Hat:
                     return 0;
+                case Op.Native:
                 case Op.Trait:
                     return 1;
                 case Op.Effect:
@@ -486,6 +531,8 @@ namespace Kixha
             {
                 case Op.Hat:
                     return Flow.Events[c];
+                case Op.Native:
+                    return Flow.NativeNames[c];
                 case Op.Trait:
                     return Stat.All[c].Name;
                 case Op.If:
@@ -523,6 +570,13 @@ namespace Kixha
 
         IEnumerable<Node> PaletteItems()
         {
+            if (category == 1 && sub == 0 && Card.Source != "")
+            {
+                var source = Library.Find(o => o.Id == Card.Source);
+                if (source != null)
+                    foreach (int key in source.Features)
+                        yield return Node.Make(Op.Native, key);
+            }
             int total = new[]
             {
                 6,
@@ -551,7 +605,12 @@ namespace Kixha
                         yield return Node.Make(Op.Trait, j);
                         break;
                     case 2:
-                        yield return Node.Make(Op.Effect, j);
+                        yield return Node.Make(
+                            Op.Effect,
+                            j == 2 ? 10
+                                : j > 2 ? j - 1
+                                : j
+                        );
                         break;
                     case 3:
                         yield return Node.Make(
@@ -743,6 +802,7 @@ namespace Kixha
             T(r, text, Math.Max(10, Mathf.RoundToInt(px * z)), col, true, Mid);
 
         bool ghost;
+        Node reveal;
 
         void Lit(Node n, Rect r)
         {
@@ -929,12 +989,25 @@ namespace Kixha
                     float u = x + (top ? 0 : 24);
                     Round(S(u + 24, bottom - 5, 35, 12), color, 5 * z);
                     float after = Stack(body, hat, u, bottom);
-                    if (body.Count == 0)
+                    if (body.Count == 0 || n.Kind == Op.Forever && body.Last().Kind != Op.Forever)
                     {
-                        var drop = S(u + 6, bottom + 8, 195, 32);
+                        var drop = S(u + 6, after + 8, 195, 32);
                         Round(drop, Fade(color, .12f), 7 * z);
                         Write(drop, "+  블록 연결", Color.Lerp(color, white, .2f), 14);
-                        after = bottom + 48;
+                        if (!ghost && n.Kind == Op.Forever)
+                            zones.Add(
+                                new Zone
+                                {
+                                    N = n,
+                                    Hat = hat,
+                                    List = list,
+                                    Index = i,
+                                    Area = ScreenRect(drop),
+                                    Origin = ScreenRect(r).position,
+                                    Append = true,
+                                }
+                            );
+                        after += 48;
                     }
                     if (top)
                         return after;
@@ -1049,21 +1122,6 @@ namespace Kixha
                 {
                     if (n.Root)
                         continue;
-                    if (
-                        dragging.Chain.Any(b => b.Kind == Op.Trait)
-                        && t.Hat.Kind != Op.Loose
-                        && (t.Hat.Code != 0 || t.List != t.Hat.Body)
-                    )
-                        continue;
-                    if (
-                        dragging.Chain.Last().Kind == Op.Forever
-                        && t.Index < t.List.Count
-                        && (
-                            dragging.Chain.Last().Body.LastOrDefault()?.Kind == Op.Forever
-                            || t.List.Skip(t.Index).Any(b => b.Kind == Op.Trait)
-                        )
-                    )
-                        continue;
                     var p = pos - dragging.Offset;
                     float dx = Mathf.Abs(t.Area.x - p.x),
                         dy = Mathf.Abs(t.Area.center.y - p.y);
@@ -1087,6 +1145,13 @@ namespace Kixha
         {
             var ev = Event.current;
             Vector2 mouse = ev.mousePosition;
+            if (dragging != null && ev.type == EventType.Repaint && board.Contains(mouse))
+            {
+                float dy = mouse.y - board.y;
+                pan.y +=
+                    Mathf.Clamp((32 - dy) / 32, 0, 1) * 8
+                    - Mathf.Clamp((dy - board.height + 32) / 32, 0, 1) * 8;
+            }
             Round(board, C(0x101523), 15);
             GUI.BeginGroup(board);
             try
@@ -1137,6 +1202,19 @@ namespace Kixha
             finally
             {
                 GUI.EndGroup();
+            }
+            if (reveal != null && ev.type == EventType.Repaint)
+            {
+                var area = zones.FirstOrDefault(t => !t.Palette && t.N == reveal);
+                if (area != null)
+                {
+                    float gap = area.Area.yMax + 68 * zoom - board.yMax;
+                    if (gap > 0)
+                        pan.y -= gap;
+                    else if (area.Area.y < board.y)
+                        pan.y += board.y - area.Area.y + 25;
+                }
+                reveal = null;
             }
             if (popup != 0)
             {
@@ -1204,6 +1282,12 @@ namespace Kixha
                 else if (!press.Palette)
                 {
                     selected = press.N;
+                    if (press.Append)
+                    {
+                        press = null;
+                        ev.Use();
+                        return;
+                    }
                     if (ev.button == 1 || ev.clickCount >= 2)
                     {
                         EditSelected();
@@ -1351,7 +1435,10 @@ namespace Kixha
             var last = chain.Last();
             if (last.Kind == Op.Forever && index < list.Count)
             {
-                last.Body.AddRange(list.Skip(index));
+                var tail = last.Body;
+                while (tail.LastOrDefault()?.Kind == Op.Forever)
+                    tail = tail.Last().Body;
+                tail.AddRange(list.Skip(index));
                 list.RemoveRange(index, list.Count - index);
             }
             list.InsertRange(index, chain);
@@ -1378,7 +1465,13 @@ namespace Kixha
                 return;
             }
             Checkpoint();
+            if (stockEditing != null && Card == stockDraft)
+            {
+                var old = Data.Edits.Find(c => c.Id == stockEditing.Id);
+                OpenNumbers(stockEditing, old);
+            }
             Card.Code = flow;
+            reveal = focus;
             selected = focus;
             sim = null;
         }
@@ -1423,25 +1516,21 @@ namespace Kixha
                     }
                     else
                     {
-                        bool trait = n.Kind == Op.Trait;
-                        if (!trait && selected != null && selected.Branch)
+                        bool trait = n.Kind == Op.Trait || n.Kind == Op.Native;
+                        if (selected != null && selected.Branch)
                         {
                             AppendAction(selected.Body, n);
                             return;
                         }
-                        if (!trait && dest != null && dest.List != null)
+                        if (dest != null && dest.List != null)
                         {
                             InsertStack(dest.List, dest.Index + 1, new List<Node> { n });
                             return;
                         }
                         var hat =
-                            selected != null
-                            && selected.Kind == Op.Hat
-                            && (!trait || selected.Code == 0)
+                            selected != null && selected.Kind == Op.Hat
                                 ? selected
-                                : FlowNow.Scripts.LastOrDefault(b =>
-                                    b.Kind == Op.Hat && (!trait || b.Code == 0)
-                                );
+                                : FlowNow.Scripts.LastOrDefault(b => b.Kind == Op.Hat);
                         if (hat == null)
                         {
                             hat = Node.Make(Op.Hat, trait || n.Kind == Op.Forever ? 0 : 1)
@@ -1451,10 +1540,7 @@ namespace Kixha
                                 );
                             FlowNow.Scripts.Add(hat);
                         }
-                        if (trait && hat.Body.LastOrDefault()?.Kind == Op.Forever)
-                            hat.Body.Insert(hat.Body.Count - 1, n);
-                        else
-                            AppendAction(hat.Body, n);
+                        AppendAction(hat.Body, n);
                     }
                 },
                 n
@@ -1652,6 +1738,27 @@ namespace Kixha
                         : n.Kind == Op.Trait ? Stat.All[n.Code].Limit(value)
                         : n.Kind == Op.Hat ? Mathf.Clamp(Mathf.Round(value), 1, 99)
                         : Mathf.Clamp(value, -100000, 100000);
+                }
+                if (n.Kind == Op.Trait && Stat.All[n.Code].Multiply)
+                {
+                    float[] multipliers = { -2, -1, -.5f, .5f, 1, 2 };
+                    for (int j = 0; j < multipliers.Length; j++)
+                    {
+                        var x = multipliers[j];
+                        if (
+                            B(
+                                R(446 + j * 106, 460, 97, 46),
+                                "× " + Stat.F(x),
+                                Mathf.Approximately(x, n.Value) ? mint : soft,
+                                16
+                            )
+                        )
+                        {
+                            n.Value = x;
+                            valueText = Stat.F(x);
+                            GUI.FocusControl(null);
+                        }
+                    }
                 }
                 if (editingDelay)
                 {

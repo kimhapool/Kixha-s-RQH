@@ -6,13 +6,6 @@ using UnityEngine;
 
 namespace Kixha
 {
-    internal sealed class Original
-    {
-        public string Id,
-            Title;
-        public Dictionary<int, float> Values = new Dictionary<int, float>();
-    }
-
     internal sealed partial class Studio
     {
         public Pack Data;
@@ -315,6 +308,11 @@ namespace Kixha
                 return;
             b.Add(Data.Copy());
             Data = a[a.Count - 1];
+            if (
+                stockEditing != null
+                && !Data.Edits.Any(d => d.Id == stockEditing.Id && d.Code != null)
+            )
+                ReturnStock();
             a.RemoveAt(a.Count - 1);
             Dirty = true;
             lastEdit = null;
@@ -328,6 +326,7 @@ namespace Kixha
 
         void Navigate(int page)
         {
+            stockEditing = null;
             Page = page;
             popup = tab = filter = 0;
             left = right = Vector2.zero;
@@ -506,7 +505,11 @@ namespace Kixha
                             History(e.keyCode == KeyCode.Y || e.shift);
                             e.Use();
                         }
-                        if (Page == 1 && selected != null && Data.Cards.Count > 0)
+                        if (
+                            Page == 1
+                            && selected != null
+                            && (stockEditing != null || Data.Cards.Count > 0)
+                        )
                         {
                             if (e.keyCode == KeyCode.Delete)
                             {
@@ -572,12 +575,15 @@ namespace Kixha
 
         void Back()
         {
-            if (Page != 0)
+            if (stockEditing != null)
+                ReturnStock();
+            else if (Page != 0)
                 Navigate(0);
             else if (Dirty)
                 Ask("변경한 카드팩을 적용하고 닫을까요?", () =>
                 {
                     Apply(Data.Copy());
+                    priorEdits.Clear();
                     Dirty = false;
                     Close();
                 });
@@ -598,7 +604,7 @@ namespace Kixha
             {
                 if (B(R(24, 19, 80, 43), "‹  홈"))
                 {
-                    Back();
+                    Navigate(0);
                     return;
                 }
                 T(R(124, 10, 190, 58), Page == 1 ? "블록 작업대" : "기존 카드", 23, white, true);
@@ -609,6 +615,7 @@ namespace Kixha
                 {
                     Checkpoint();
                     Data = new Pack();
+                    priorEdits.Clear();
                     Navigate(0);
                 });
             if (B(R(711, 18, 64, 45), "↶", undo.Count == 0 ? panel : soft, 24))
@@ -630,6 +637,7 @@ namespace Kixha
             if (B(R(1130, 18, 187, 45), "저장 및 적용", mint, 17))
             {
                 Apply(Data.Copy());
+                priorEdits.Clear();
                 Dirty = false;
                 Msg("게임에 적용했습니다    " + ActiveCode);
             }
@@ -637,6 +645,7 @@ namespace Kixha
                 motion = !motion;
             if (B(R(1440, 18, 54, 45), "×", soft, 26))
             {
+                stockEditing = null;
                 Page = 0;
                 Back();
             }
@@ -653,6 +662,7 @@ namespace Kixha
                 Apply(pack.Copy());
                 Checkpoint();
                 Data = pack;
+                priorEdits.Clear();
                 Dirty = false;
                 Navigate(0);
                 gallery.Clear();
@@ -872,6 +882,8 @@ namespace Kixha
                 if (Tap(r))
                 {
                     index = i;
+                    numberKey = "";
+                    GUI.FocusControl(null);
                     right.y = 0;
                     tab = 0;
                 }
@@ -891,7 +903,19 @@ namespace Kixha
             }
             var o = entries[index];
             var edit = Data.Edits.Find(c => c.Id == o.Id);
-            T(R(442, 121, 660, 64), o.Title, 31, white, true);
+            T(R(442, 121, 443, 64), o.Title, 28, white, true);
+            B(R(929, 131, 139, 47), "수치 수정", orange);
+            if (B(R(1077, 131, 139, 47), "코드 수정", soft))
+            {
+                OpenStock(o);
+                return;
+            }
+            var active = edit?.Values() ?? new Dictionary<int, float>();
+            float Value(int k) =>
+                active.TryGetValue(k, out var value) ? value
+                : edit?.Code != null ? Stat.All[k].Default
+                : o.Values[k];
+            bool Changed(int k) => Value(k) != o.Values[k];
             if (
                 B(
                     R(1260, 131, 203, 47),
@@ -902,9 +926,10 @@ namespace Kixha
             {
                 Checkpoint();
                 if (edit == null)
-                    Data.Edits.Add(new Design { Id = o.Id, Title = o.Title });
+                    Data.Edits.Add(o.Materialize(null));
                 else
                     Data.Edits.Remove(edit);
+                priorEdits.Remove(o.Id);
                 return;
             }
             for (int i = 0; i < 5; i++)
@@ -917,7 +942,7 @@ namespace Kixha
                             "무기",
                             "캐릭터",
                             "방어",
-                            "변경  " + (edit?.Steps.Count ?? 0),
+                            "변경  " + o.Values.Keys.Count(Changed),
                         }[i],
                         tab == i ? white : soft
                     )
@@ -926,11 +951,20 @@ namespace Kixha
                     tab = i;
                     right.y = 0;
                 }
-            T(R(1277, 200, 182, 41), "× 배율    + 가산", 15, muted, true, End);
+            if (B(R(1245, 200, 218, 41), "새 카드로 복제", mint, 16))
+            {
+                CloneStock(o, edit);
+                return;
+            }
+            if (B(R(1245, 252, 218, 41), "원본에 적용", soft, 16))
+            {
+                ApplyStock(o, edit);
+                return;
+            }
             var ids = o
                 .Values.Keys.Where(k =>
                     tab == 0
-                    || tab == 4 && edit != null && edit.Steps.Any(st => st.Id == k)
+                    || tab == 4 && Changed(k)
                     || tab > 0
                         && tab < 4
                         && Stat.All[k].Group
@@ -951,9 +985,9 @@ namespace Kixha
                 int id = ids[i];
                 var st = Stat.All[id];
                 float raw = o.Values[id];
-                var row = edit?.Steps.Find(t => t.Id == id);
+                bool changed = Changed(id);
                 int y = i * 69;
-                Round(R(0, y, 1009, 61), row == null ? C(0x1C2334) : C(0x323037), 9);
+                Round(R(0, y, 1009, 61), !changed ? C(0x1C2334) : C(0x323037), 9);
                 Circle(
                     22,
                     y + 31,
@@ -964,15 +998,9 @@ namespace Kixha
                 );
                 T(R(41, y, 266, 61), st.Name, 18, white, true);
                 T(R(345, y, 130, 61), st.Show(raw), 18, muted);
-                T(R(482, y, 38, 61), row != null ? "→" : "", 20, orange, true);
-                float cur = row?.Value ?? raw;
-                T(
-                    R(539, y, 36, 61),
-                    st.Multiply ? "×" : "+",
-                    20,
-                    row != null ? orange : white,
-                    true
-                );
+                T(R(482, y, 38, 61), changed ? "→" : "", 20, orange, true);
+                float cur = Value(id);
+                T(R(539, y, 36, 61), st.Multiply ? "×" : "+", 20, changed ? orange : white, true);
                 float v = Number(
                     R(574, y + 9, 233, 43),
                     cur,
@@ -980,20 +1008,15 @@ namespace Kixha
                     st.Limit,
                     st.Integer ? 1 : .05f
                 );
-                if (B(R(860, y + 9, 132, 43), "초기화", soft, 15))
+                if (st.Multiply && B(R(814, y + 9, 55, 43), "±", soft, 20))
+                    v = -cur;
+                if (B(R(876, y + 9, 116, 43), "초기화", soft, 15))
                     v = raw;
                 if (v != cur)
                 {
                     MarkText("s" + id);
-                    if (edit == null)
-                    {
-                        edit = new Design { Id = o.Id, Title = o.Title };
-                        Data.Edits.Add(edit);
-                    }
-                    if (row != null)
-                        edit.Steps.Remove(row);
-                    if (v != raw)
-                        edit.Steps.Add(new Step(id, v));
+                    edit = OpenNumbers(o, edit);
+                    edit.SetNumber(id, v);
                 }
             }
             GUI.EndScrollView();

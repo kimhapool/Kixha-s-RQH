@@ -26,6 +26,7 @@ namespace Kixha
         // Append only: opcodes are stored in .cardpack files.
         Forever,
         Wait,
+        Native,
     }
 
     public sealed class Node
@@ -159,6 +160,23 @@ namespace Kixha
             "오른쪽으로 밀기",
             "왼쪽으로 밀기",
             "공중 정지",
+            "방어 지급",
+        };
+        public static readonly string[] NativeNames =
+        {
+            "탄환 특수 효과",
+            "방어 특수 효과",
+            "플레이어 특수 효과",
+            "전용 투사체",
+            "방어 관통",
+            "벽 관통",
+            "충전 발사",
+            "기본 무기 고정",
+            "자동 발사 해제",
+            "피격 시 초기화",
+            "자동 재장전 해제",
+            "자동 방어",
+            "탄환 색상",
         };
         public static readonly string[] Inputs =
         {
@@ -260,12 +278,13 @@ namespace Kixha
             return f;
         }
 
-        public IEnumerable<Step> Traits() =>
+        public IEnumerable<Node> Initial() =>
             Scripts
                 .Where(n => n.Kind == Op.Hat && n.Code == 0)
-                .SelectMany(n => n.Body)
-                .Where(n => n.Kind == Op.Trait)
-                .Select(n => new Step(n.Code, n.Value));
+                .SelectMany(n => n.Body.TakeWhile(b => b.Kind == Op.Native || b.Kind == Op.Trait));
+
+        public IEnumerable<Step> Traits() =>
+            Initial().Where(n => n.Kind == Op.Trait).Select(n => new Step(n.Code, n.Value));
 
         public IEnumerable<string> Summaries() =>
             Scripts
@@ -281,15 +300,25 @@ namespace Kixha
                     + string.Join(
                         " / ",
                         n.Walk()
-                            .Where(b => b.Kind == Op.Effect)
-                            .Select(b => Actions[b.Code])
+                            .Where(b =>
+                                b.Kind == Op.Effect
+                                || b.Kind == Op.Trait
+                                || b.Kind == Op.Native
+                                || b.Kind == Op.Wait
+                            )
+                            .Select(b =>
+                                b.Kind == Op.Trait ? Stat.All[b.Code].Name
+                                : b.Kind == Op.Wait ? "기다리기"
+                                : b.Kind == Op.Native ? NativeNames[b.Code]
+                                : Actions[b.Code]
+                            )
                             .Distinct()
                             .Take(3)
                     )
                 );
 
-        public const int MaxNodes = 384,
-            MaxDepth = 14;
+        public const int MaxNodes = 4096,
+            MaxDepth = 48;
 
         static void Require(bool ok)
         {
@@ -308,18 +337,17 @@ namespace Kixha
                     )
                     && Names.Distinct().Count() == 4
             );
-            int count = 0,
-                cost = 0;
+            int count = 0;
             foreach (var root in Scripts)
             {
                 Require(root.Root || root.Expr);
-                Check(root, 0, 1, false, ref count, ref cost);
+                Check(root, 0, ref count);
             }
         }
 
-        static void Check(Node n, int depth, int factor, bool trait, ref int count, ref int cost)
+        static void Check(Node n, int depth, ref int count)
         {
-            Require(depth <= MaxDepth && ++count <= MaxNodes && (cost += factor) <= 4096);
+            Require(depth <= MaxDepth && ++count <= MaxNodes);
             Require(
                 Math.Abs(n.X) <= 50000 && Math.Abs(n.Y) <= 50000 && Math.Abs(n.Value) <= 100000
             );
@@ -346,13 +374,14 @@ namespace Kixha
                 case Op.Loose:
                     Require(depth == 0);
                     break;
+                case Op.Native:
+                    max = NativeNames.Length;
+                    Require(n.Value == 0);
+                    break;
                 case Op.Trait:
                     max = Stat.All.Length;
                     Require(
-                        trait
-                            && n.Code >= 0
-                            && n.Code < max
-                            && Stat.All[n.Code].Limit(n.Value) == n.Value
+                        n.Code >= 0 && n.Code < max && Stat.All[n.Code].Limit(n.Value) == n.Value
                     );
                     break;
                 case Op.Effect:
@@ -390,7 +419,7 @@ namespace Kixha
                 if (arg != null)
                 {
                     Require(arg.Expr && arg.Bool == n.WantsBool);
-                    Check(arg, depth + 1, factor, false, ref count, ref cost);
+                    Check(arg, depth + 1, ref count);
                 }
             Require(
                 (n.Root || n.Branch || n.Body.Count == 0) && (n.Kind == Op.If || n.Else.Count == 0)
@@ -403,14 +432,7 @@ namespace Kixha
             foreach (var child in n.Body.Concat(n.Else))
             {
                 Require(!child.Root && !child.Expr);
-                Check(
-                    child,
-                    depth + 1,
-                    n.Kind == Op.Repeat ? factor * 12 : factor,
-                    n.Kind == Op.Loose || n.Kind == Op.Hat && n.Code == 0,
-                    ref count,
-                    ref cost
-                );
+                Check(child, depth + 1, ref count);
             }
         }
 
@@ -488,11 +510,15 @@ namespace Kixha
             Inputs = new float[11];
         readonly int[] counts = new int[6];
         public Action<Node> Visit;
-        public Action<int, float> Act;
+        public Action<int, float> Act,
+            Modify;
+        public Action<int> Attach;
+        readonly HashSet<Node> initial;
 
         public Machine(Flow program)
         {
             Program = program;
+            initial = new HashSet<Node>(program.Initial());
             Inputs[1] = Inputs[2] = 100;
             Inputs[3] = Inputs[4] = 3;
             Inputs[5] = 1;
@@ -670,8 +696,12 @@ namespace Kixha
             script.Duration = 0;
             script.Remaining = 0;
             Inputs[8] = script.Trigger;
+            // Cooperatively yield large scripts without discarding the program counter.
+            int budget = 512;
             while (script.Depth > 0)
             {
+                if (--budget < 0)
+                    return true;
                 var frame = script.Top;
                 bool forever = frame.Owner.Kind == Op.Forever;
                 if (frame.Next == frame.Body.Count)
@@ -706,6 +736,14 @@ namespace Kixha
                 float v = n.A == null ? 0 : Eval(n.A);
                 switch (n.Kind)
                 {
+                    case Op.Trait:
+                        if (!initial.Contains(n))
+                            Modify?.Invoke(n.Code, n.Value);
+                        break;
+                    case Op.Native:
+                        if (!initial.Contains(n))
+                            Attach?.Invoke(n.Code);
+                        break;
                     case Op.Stop:
                         return false;
                     case Op.Assign:
@@ -725,7 +763,7 @@ namespace Kixha
                         script.Remaining = script.Duration = Clamp(v, 0, MaxWait);
                         return true;
                     case Op.Repeat:
-                        int count = (int)Clamp(v, 0, 12);
+                        int count = (int)Clamp(v, 0, 100000);
                         if (count > 0 && n.Body.Count > 0)
                             script.Push(n, n.Body, count);
                         break;

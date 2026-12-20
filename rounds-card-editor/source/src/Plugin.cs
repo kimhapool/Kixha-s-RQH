@@ -12,8 +12,8 @@ using UnityEngine.UI;
 
 namespace Kixha
 {
-    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.3.0")]
-    public sealed class Plugin : BaseUnityPlugin
+    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.3.1")]
+    public sealed partial class Plugin : BaseUnityPlugin
     {
         static Plugin self;
         readonly Studio ui = new Studio();
@@ -111,7 +111,8 @@ namespace Kixha
                 Hook("CardChoice", "GetCardPath", nameof(CardPath), true);
                 Hook("CardInfo", "Awake", nameof(Prepare), true);
                 Hook("CardInfo", "Awake", nameof(LocalFont));
-                Hook("ApplyCardStats", "ApplyStats", nameof(Obtained), true);
+                Hook("ApplyCardStats", "ApplyStats", nameof(Obtained));
+                PatchSignedStats();
                 Hook("Player", "FullReset", nameof(ResetPlayer), true);
                 Hook(
                     "Block",
@@ -321,13 +322,37 @@ namespace Kixha
                     if (val is float || val is int)
                         item.Values[i] = Convert.ToSingle(val);
                 }
+                item.Rarity = Convert.ToInt32(Get(card, "rarity"));
+                CollectFeatures(card, item);
+                item.Capture();
                 ui.Library.Add(item);
+            }
+            try
+            {
+                string file = Path.Combine(Paths.ConfigPath, "Kixha.Stock.0.3.1.cardpack");
+                if (!File.Exists(file))
+                    File.WriteAllBytes(
+                        file,
+                        new Pack
+                        {
+                            Title = "기본 카드",
+                            Custom = 0,
+                            Edits = ui.Library.Select(o => o.Template).ToList(),
+                        }.Encode()
+                    );
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning(e);
             }
         }
 
         static void WriteValues(Component card, Design d)
         {
-            foreach (var pair in d.Values())
+            var values = d.Values();
+            if (d.Source != "")
+                BindStock(card, d, values);
+            foreach (var pair in values)
             {
                 var st = Stat.All[pair.Key];
                 var part = Part(card, st.Group);
@@ -335,7 +360,7 @@ namespace Kixha
                     part = card.gameObject.AddComponent(Ty(st.Group));
                 var original = Get(part, st.Key);
                 if (original is float)
-                    Put(part, st.Key, pair.Value);
+                    Put(part, st.Key, SafeStat(st.Key, pair.Value));
                 else if (original is int)
                     Put(part, st.Key, Mathf.RoundToInt(pair.Value));
                 else
@@ -396,7 +421,7 @@ namespace Kixha
             if (isNew)
                 SetText(info, "m_localizedCardName", "cardName", id + "_name", d.Title, map);
             var values = d.Values();
-            if (!isNew)
+            if (!isNew && d.Source == "")
             {
                 var original = self.ui.Library.Find(o => o.Id == d.Id);
                 if (original != null)
@@ -409,6 +434,12 @@ namespace Kixha
             }
             var lines = values
                 .Select(pair => Stat.All[pair.Key].Name + " " + Stat.All[pair.Key].Show(pair.Value))
+                .Concat(
+                    d.Code?.Initial()
+                        .Where(b => b.Kind == Op.Native)
+                        .Select(b => Flow.NativeNames[b.Code])
+                        ?? Enumerable.Empty<string>()
+                )
                 .Concat(
                     d.Code != null
                         ? d.Code.Summaries()
@@ -487,6 +518,18 @@ namespace Kixha
                         "호환되지 않는 카드 또는 특성   " + d.Title
                     );
             }
+            foreach (var d in next.Cards.Concat(next.Edits).Where(c => c.Source != ""))
+            {
+                var origin = ui.Library.Find(o => o.Id == d.Source);
+                if (
+                    origin == null
+                    || d.Code.Scripts.SelectMany(h => h.Walk())
+                        .Any(n => n.Kind == Op.Native && !origin.Features.Contains(n.Code))
+                )
+                    throw new InvalidOperationException(
+                        "원본 카드 효과를 찾을 수 없습니다   " + d.Title
+                    );
+            }
             var temp = new GameObject("Kixha Card Templates");
             temp.SetActive(false);
             DontDestroyOnLoad(temp);
@@ -527,7 +570,7 @@ namespace Kixha
                     pool[c.name] = c.gameObject;
                 }
                 foreach (var c in next.Edits)
-                    if (c.Steps.Count > 0)
+                    if (c.Steps.Count > 0 || c.Code != null)
                         edits.Add(c.Id, c);
                 Put(choice, "cards", all);
                 var previous = root;
@@ -706,9 +749,10 @@ namespace Kixha
         static void Obtained(Component __instance)
         {
             if (
-                self.custom.Count == 0
-                || !self.custom.TryGetValue(Key(__instance.gameObject), out var d)
-                || (d.Code == null && !d.Steps.Any(s => s.When != 0))
+                (
+                    !self.custom.TryGetValue(Key(__instance.gameObject), out var d)
+                    && !self.edits.TryGetValue(Key(__instance.gameObject), out d)
+                ) || (d.Code == null && !d.Steps.Any(s => s.When != 0))
             )
                 return;
             var player = Get(__instance, "playerToUpgrade") as Component;
@@ -737,6 +781,13 @@ namespace Kixha
             }
             var runner = new Machine(d.Code ?? Flow.ConvertLegacy(d.Steps));
             runner.Act = (id, value) => ApplyAction(group, runner, id, value);
+            runner.Modify = (key, v) => ModifyRuntime(group, key, v);
+            var attached = new HashSet<int>();
+            runner.Attach = key =>
+            {
+                if (attached.Add(key))
+                    AttachRuntime(group, d.Source, key);
+            };
             group.Rules.Add(runner);
             if (!group.Busy)
             {
@@ -769,10 +820,31 @@ namespace Kixha
                             new object[] { id == 0 ? value : m.Inputs[2] * value / 100 }
                         );
                     break;
+                case 10:
                 case 1:
-                    AccessTools
-                        .Method(group.Block.GetType(), "ResetCD")
-                        .Invoke(group.Block, new object[] { true });
+                    if (group.Block)
+                    {
+                        if (id == 10)
+                            Put(group.Block, "sinceBlock", 0f);
+                        if (
+                            !(bool)Get(group.Block, "active")
+                            || (float)Get(group.Block, "counter") < 1000f
+                        )
+                        {
+                            Put(
+                                group.Block,
+                                "counter",
+                                Math.Max(
+                                    1000f,
+                                    (float)
+                                        AccessTools
+                                            .Method(group.Block.GetType(), "Cooldown")
+                                            .Invoke(group.Block, null) + 1
+                                )
+                            );
+                            Put(group.Block, "active", true);
+                        }
+                    }
                     break;
                 case 2:
                     if (group.Ammo)

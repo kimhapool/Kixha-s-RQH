@@ -1,0 +1,257 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Kixha
+{
+    public sealed partial class Plugin
+    {
+        // Stable feature indices. A pack cannot supply a member name, type, or prefab.
+        static readonly string[] FeatureKeys =
+        {
+            "objectsToSpawn",
+            "objectsToSpawn",
+            "AddObjectToPlayer",
+            "projectiles",
+            "unblockable",
+            "ignoreWalls",
+            "useCharge",
+            "lockGunToDefault",
+            "dontAllowAutoFire",
+            "refreshOnDamage",
+            "automaticReload",
+            "autoBlock",
+            "projectileColor",
+        };
+
+        static string Family(int i) =>
+            i == 1 || i == 11 ? "Block"
+            : i == 2 || i == 9 || i == 10 ? "CharacterStatModifiers"
+            : "Gun";
+
+        static void CollectFeatures(Component card, Original item)
+        {
+            for (int i = 0; i < FeatureKeys.Length; i++)
+            {
+                var v = Get(Part(card, Family(i)), FeatureKeys[i]);
+                if (
+                    v is ICollection items ? items.Count > 0
+                    : v is bool flag ? flag != (i == 10)
+                    : v is Color color ? color != Color.black
+                    : v is UnityEngine.Object o && o
+                )
+                    item.Features.Add(i);
+            }
+        }
+
+        static Component SourceCard(string id) =>
+            self.stock.Cast<Component>().First(c => c && Key(c.gameObject) == id);
+
+        static object FeatureValue(Component source, int i) =>
+            Get(Part(source, Family(i)), FeatureKeys[i]);
+
+        static void BindStock(Component target, Design d, Dictionary<int, float> values)
+        {
+            var original = self.ui.Library.First(o => o.Id == d.Source);
+            var source = SourceCard(d.Source);
+            var enabled = new HashSet<int>(
+                d.Code.Initial().Where(n => n.Kind == Op.Native).Select(n => n.Code)
+            );
+            foreach (var p in original.Values)
+            {
+                var st = Stat.All[p.Key];
+                if (
+                    !values.ContainsKey(p.Key)
+                    && (p.Value != st.Default || d.Id != d.Source && Part(target, st.Group))
+                )
+                    values[p.Key] = st.Default;
+            }
+            foreach (int i in original.Features)
+            {
+                var part = Part(target, Family(i)) ?? target.gameObject.AddComponent(Ty(Family(i)));
+                var v = FeatureValue(source, i);
+                bool use = enabled.Contains(i);
+                if (v is Array array)
+                    v = use
+                        ? (Array)array.Clone()
+                        : Array.CreateInstance(array.GetType().GetElementType(), 0);
+                else if (v is IList list)
+                {
+                    var copy = (IList)Activator.CreateInstance(v.GetType());
+                    if (use)
+                        foreach (var x in list)
+                            copy.Add(x);
+                    v = copy;
+                }
+                else if (!use)
+                {
+                    if (v is bool)
+                        v = i == 10;
+                    else if (v is Color)
+                        v = Color.black;
+                    else
+                        v = null;
+                }
+                Put(part, FeatureKeys[i], v);
+            }
+        }
+
+        static void AttachRuntime(Effects group, string source, int i)
+        {
+            var part =
+                Family(i) == "Gun" ? group.Gun
+                : Family(i) == "Block" ? group.Block
+                : group.Stats;
+            if (!part)
+                return;
+            var value = FeatureValue(SourceCard(source), i);
+            var key = FeatureKeys[i];
+            if (i == 2)
+            {
+                var t = group.Player.transform;
+                ((IList)Get(part, "objectsAddedToPlayer")).Add(
+                    Instantiate((GameObject)value, t.position, t.rotation, t)
+                );
+            }
+            else if (i == 1)
+            {
+                var list = (IList)Get(part, key);
+                foreach (var obj in (IList)value)
+                    list.Add(obj);
+            }
+            else if (i == 0)
+            {
+                var from = (Array)value;
+                var to = (Array)Get(part, key);
+                var joined = Array.CreateInstance(
+                    from.GetType().GetElementType(),
+                    from.Length + to.Length
+                );
+                to.CopyTo(joined, 0);
+                from.CopyTo(joined, to.Length);
+                Put(part, key, joined);
+            }
+            else
+                Put(part, key, value is Array a ? a.Clone() : value);
+        }
+
+        // Negative health raises a negative base to fractional powers in ConfigureMassAndSize.
+        static float SafeStat(string key, float value) =>
+            key == "health" || key == "maxHealth" || key == "sizeMultiplier"
+                ? Math.Max(.001f, Math.Abs(value))
+                : value;
+
+        static void ModifyRuntime(Effects g, int id, float amount)
+        {
+            var st = Stat.All[id];
+            var target =
+                st.Group == "Gun" ? g.Gun
+                : st.Group == "Block" ? g.Block
+                : g.Stats;
+            string k = st.Key;
+            switch (k)
+            {
+                case "health":
+                    target = g.Data;
+                    k = "maxHealth";
+                    break;
+                case "numberOfJumps":
+                    target = g.Data;
+                    k = "jumps";
+                    break;
+                case "gravity":
+                    if (st.Group != "Gun")
+                    {
+                        target = Part(g.Player, "Gravity");
+                        k = "gravityForce";
+                    }
+                    break;
+                case "regen":
+                    target = g.Health;
+                    k = "regeneration";
+                    break;
+                case "ammo":
+                    target = g.Ammo;
+                    k = "maxAmmo";
+                    break;
+                case "ammoReg":
+                case "reloadTimeAdd":
+                    target = g.Ammo;
+                    break;
+                case "reloadTime":
+                    target = g.Ammo;
+                    k = "reloadTimeMultiplier";
+                    break;
+                case "recoilMuiltiplier":
+                    k = "bodyRecoil";
+                    break;
+                case "forceSpecificAttackSpeed":
+                    k = "defaultCooldown";
+                    break;
+            }
+            if (!target)
+                return;
+            var current = Get(target, k);
+            if (current == null)
+                return;
+            float value = Convert.ToSingle(current);
+            value =
+                st.Multiply ? value * amount
+                : k == "destroyBulletAfter" || k == "defaultCooldown" ? amount
+                : value + amount;
+            float top =
+                k == "maxAmmo" ? 90
+                : k == "numberOfProjectiles" || k == "bursts" || k == "additionalBlocks" ? 100
+                : 100000;
+            value = SafeStat(k, Mathf.Clamp(value, k == "maxAmmo" ? 1 : -100000, top));
+            if (current is int)
+                Put(target, k, Mathf.RoundToInt(value));
+            else
+                Put(target, k, value);
+            if (k == "maxHealth" || k == "sizeMultiplier")
+                AccessTools.Method(g.Stats.GetType(), "ConfigureMassAndSize").Invoke(g.Stats, null);
+        }
+
+        void PatchSignedStats()
+        {
+            patch.Patch(
+                AccessTools.Method(Ty("Gun"), "getShootRotation"),
+                prefix: new HarmonyMethod(typeof(Plugin), nameof(BeforeAim)),
+                finalizer: new HarmonyMethod(typeof(Plugin), nameof(AfterAim))
+            );
+            patch.Patch(
+                AccessTools.Method(Ty("ApplyCardStats"), "CopyGunStats"),
+                prefix: new HarmonyMethod(typeof(Plugin), nameof(BeforeDamage)),
+                postfix: new HarmonyMethod(typeof(Plugin), nameof(AfterDamage))
+            );
+        }
+
+        // Spread depends on the magnitude. Restore the sign before the projectile receives its force.
+        static void BeforeAim(ref float ___projectileSpeed, out float __state)
+        {
+            __state = ___projectileSpeed;
+            ___projectileSpeed = Math.Abs(__state);
+        }
+
+        static void AfterAim(ref float ___projectileSpeed, float __state)
+        {
+            ___projectileSpeed = __state;
+        }
+
+        static void BeforeDamage(Component __0, Component __1, out float? __state)
+        {
+            float value = (float)Get(__0, "damage"),
+                current = (float)Get(__1, "damage");
+            __state = value < 0 || current < 0 ? (float?)(value * current) : null;
+        }
+
+        static void AfterDamage(Component __1, float? __state)
+        {
+            if (__state.HasValue)
+                Put(__1, "damage", __state.Value);
+        }
+    }
+}
