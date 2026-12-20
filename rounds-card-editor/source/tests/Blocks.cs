@@ -40,7 +40,6 @@ internal static class Blocks
         return new Pack
         {
             Title = "한 발씩 자라는 탄환",
-            Custom = 55,
             Cards =
             {
                 new Design
@@ -71,7 +70,7 @@ internal static class Blocks
         var unused = f.AddVariable("삭제", 4);
         Assert(f.RemoveVariable(unused));
         var bytes = pack.EditorBytes();
-        Assert(bytes[3] == 4);
+        Assert(bytes[3] == 5);
         var re = Pack.Decode(bytes);
         Assert(re.EditorBytes().SequenceEqual(bytes));
         f = re.Cards[0].Code;
@@ -154,7 +153,7 @@ internal static class Blocks
         runner.Tick(.2f);
         Assert(hits == 2);
         Console.WriteLine(
-            "PASS: v4 pack, concurrent shots, legacy size isolation, 71 targets, custom variables, timed buffs and delayed routes"
+            "PASS: v5 pack, concurrent shots, legacy size isolation, expanded stat targets, custom variables, timed buffs and delayed routes"
         );
     }
 
@@ -275,12 +274,7 @@ internal static class Blocks
         fork.Picture = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         );
-        var mix = new Pack
-        {
-            Custom = 91,
-            Edits = { linked },
-            Cards = { fork },
-        };
+        var mix = new Pack { Edits = { linked }, Cards = { fork } };
         var encoded = mix.EditorBytes();
         var decoded = Pack.Decode(encoded);
         Check(
@@ -288,11 +282,7 @@ internal static class Blocks
                 && decoded.Edits[0].Values()[5] == -2
                 && !linked.Values().ContainsKey(0)
         );
-        Check(
-            decoded.Cards[0].Source == o.Id
-                && decoded.Cards[0].Id != linked.Id
-                && decoded.Custom == 91
-        );
+        Check(decoded.Cards[0].Source == o.Id && decoded.Cards[0].Id != linked.Id);
         var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cardpack");
         try
         {
@@ -357,7 +347,7 @@ internal static class Blocks
             Check(Pack.Decode(src.Encode()).Cards.Count == 3);
         }
         Console.WriteLine(
-            "PASS: nested if/else, expression slots, variables, counted loops, stop, guard limits, velocity, v1 to v2 and roundtrip"
+            "PASS: nested if/else, expression slots, variables, counted loops, stop, guard limits, velocity, legacy to v5 and roundtrip"
         );
     }
 
@@ -379,12 +369,7 @@ internal static class Blocks
             Text = "체력이 60% 이하면 0.5초마다 체력을 3 회복합니다.",
             Code = new Flow { Scripts = { Node.Make(Op.Hat).At(50, 58).With(loop) } },
         };
-        return new Pack
-        {
-            Title = "Pulse",
-            Custom = 40,
-            Cards = { card },
-        };
+        return new Pack { Title = "Pulse", Cards = { card } };
     }
 
     static void CheckForever()

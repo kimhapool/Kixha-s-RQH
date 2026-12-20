@@ -3,7 +3,7 @@
     <TargetFramework>net472</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>Kixha.CardEditor</AssemblyName>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <RoundsDir Condition="'$(RoundsDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\ROUNDS</RoundsDir>
     <Managed Condition="'$(Managed)'==''">$(RoundsDir)\Rounds_Data\Managed</Managed>
@@ -12,6 +12,6 @@
   <ItemGroup>
     <Compile Include="src/*.cs"/>
     <Reference Include="$(Core)/BepInEx.dll;$(Core)/0Harmony.dll" Private="false"/>
-    <Reference Include="$(Managed)/Unity.TextMeshPro.dll;$(Managed)/UnityEngine.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.Input*Module.dll;$(Managed)/UnityEngine.IMGUIModule.dll;$(Managed)/UnityEngine.TextRenderingModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/UnityEngine.UIModule.dll" Private="false"/>
+    <Reference Include="$(Managed)/Unity.TextMeshPro.dll;$(Managed)/UnityEngine.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.Physics2DModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.Input*Module.dll;$(Managed)/UnityEngine.IMGUIModule.dll;$(Managed)/UnityEngine.TextRenderingModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/UnityEngine.UIModule.dll" Private="false"/>
   </ItemGroup>
 </Project>

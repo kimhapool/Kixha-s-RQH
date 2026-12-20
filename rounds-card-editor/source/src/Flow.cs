@@ -41,6 +41,8 @@ namespace Kixha
         Call,
         VarReset,
         VarScale,
+        Space,
+        Measure,
     }
 
     public sealed class Node
@@ -66,7 +68,10 @@ namespace Kixha
 
         public bool Bool => Kind == Op.Compare || Kind == Op.Logic;
         public bool Expr =>
-            Kind >= Op.Num && Kind <= Op.Logic || Kind == Op.Current || Kind == Op.Base;
+            Kind >= Op.Num && Kind <= Op.Logic
+            || Kind == Op.Current
+            || Kind == Op.Base
+            || Kind == Op.Measure;
         public bool Branch =>
             Kind == Op.If
             || Kind == Op.Repeat
@@ -82,6 +87,7 @@ namespace Kixha
             || Kind == Op.Increase
             || Kind == Op.Scale
             || Kind == Op.VarScale
+            || Kind == Op.Space && Mechanics.HasInput(Code)
             || Kind == Op.Property
             || Kind == Op.Add
             || Kind == Op.Repeat
@@ -176,6 +182,8 @@ namespace Kixha
             "탄환이 생겼을 때",
             "탄환 비행 중",
             "탄환이 충돌했을 때",
+            "충돌 경로를 검사할 때",
+            "도탄 직후",
         };
         public static readonly string[] Actions =
         {
@@ -235,6 +243,9 @@ namespace Kixha
             "나머지",
             "최솟값",
             "최댓값",
+            "거듭제곱",
+            "벡터 길이",
+            "방향각 °",
         };
         public static readonly string[] Tests = { "<", "≤", "=", "≥", ">", "≠" };
         public static readonly string[] LogicOps = { "그리고", "또는" };
@@ -345,6 +356,13 @@ namespace Kixha
             "탄환 피해 배율",
             "충돌 반경",
             "궤적 너비",
+            "속도 X",
+            "속도 Y",
+            "위치 X",
+            "위치 Y",
+            "남은 도탄",
+            "도탄 속도 배율",
+            "도탄 피해 배율",
         };
 
         public static string TargetName(int code) =>
@@ -402,21 +420,11 @@ namespace Kixha
                             IsValue(n.Kind) && n.Code >= Bullet
                             || n.Kind == Op.Trait && n.Code == 11
                             || n.Kind == Op.Trail
+                            || n.Kind == Op.Space
+                            || n.Kind == Op.Measure
                         )
             );
 
-        public bool Extended =>
-            Names.Length != 4
-            || Defaults.Any(v => v != 0)
-            || Local.Any(b => b)
-            || Scripts.Any(r =>
-                r.Walk()
-                    .Any(n =>
-                        n.Kind > Op.Native
-                        || n.Kind == Op.Hat && n.Code >= 6
-                        || n.Kind == Op.Sensor && n.Code >= 11
-                    )
-            );
         public float[] Defaults = new float[4];
         public bool[] Local = new bool[4];
 
@@ -569,12 +577,14 @@ namespace Kixha
                                 || b.Kind == Op.Trait
                                 || b.Kind == Op.Native
                                 || b.Kind == Op.Wait
+                                || b.Kind == Op.Space
                                 || IsValue(b.Kind) && !b.Expr
                                 || b.Kind == Op.Bundle
                             )
                             .Select(b =>
                                 b.Kind == Op.Trait ? Stat.All[b.Code].Name
                                 : b.Kind == Op.Wait ? "기다리기"
+                                : b.Kind == Op.Space ? Mechanics.Commands[b.Code]
                                 : IsValue(b.Kind) ? TargetName(b.Code)
                                 : b.Kind == Op.Native || b.Kind == Op.Bundle ? NativeNames[b.Code]
                                 : Actions[b.Code]
@@ -684,6 +694,12 @@ namespace Kixha
                     break;
                 case Op.Compare:
                     max = Tests.Length;
+                    break;
+                case Op.Space:
+                    max = Mechanics.Commands.Length;
+                    break;
+                case Op.Measure:
+                    max = Mechanics.Sensors.Length;
                     break;
                 case Op.Sensor:
                     max = Inputs.Length;
@@ -820,6 +836,8 @@ namespace Kixha
         readonly float[] shared;
         public Func<int, float> ReadValue;
         public Action<int, float> WriteValue;
+        public Func<Sense, float> Measure;
+        public Action<Operation, float> Space;
         public Action RefreshTrail;
         public Action<Node, float> Configure;
         readonly Dictionary<int, (float scale, float offset)> shotDefaults =
@@ -1067,6 +1085,8 @@ namespace Kixha
             Visit?.Invoke(n);
             switch (n.Kind)
             {
+                case Op.Measure:
+                    return Clamp(Measure?.Invoke((Sense)n.Code) ?? 0);
                 case Op.Num:
                     return n.Value;
                 case Op.Sensor:
@@ -1100,7 +1120,10 @@ namespace Kixha
                 : c == 3 ? (b == 0 ? 0 : a / b)
                 : c == 4 ? (b == 0 ? 0 : a % b)
                 : c == 5 ? Math.Min(a, b)
-                : Math.Max(a, b)
+                : c == 6 ? Math.Max(a, b)
+                : c == 7 ? (float)Math.Pow(a, b)
+                : c == 8 ? (float)Math.Sqrt(a * a + b * b)
+                : (float)(Math.Atan2(b, a) * 180 / Math.PI)
             );
         }
 
@@ -1156,6 +1179,9 @@ namespace Kixha
                     case Op.Scale:
                     case Op.Reset:
                         Change(n.Kind, n.Code, v);
+                        break;
+                    case Op.Space:
+                        Space?.Invoke((Operation)n.Code, v);
                         break;
                     case Op.Trail:
                         RefreshTrail?.Invoke();

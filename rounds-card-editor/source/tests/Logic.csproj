@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net472</TargetFramework><LangVersion>latest</LangVersion></PropertyGroup>
-<ItemGroup><Compile Include="../src/Model.cs" Link="Model.cs"/><Compile Include="../src/Flow.cs" Link="Flow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../src/Model.cs" Link="Model.cs"/><Compile Include="../src/Flow.cs" Link="Flow.cs"/><Compile Include="../src/Mechanics.cs" Link="Mechanics.cs"/></ItemGroup>
 </Project>

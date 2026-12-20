@@ -41,7 +41,15 @@ namespace Kixha
             Page = 1;
             numberKey = "";
             ResetBoard();
-            category = o.Id == "Grow" ? 7 : 1;
+            if (o.Id == "RadarShot")
+                aim = new Vector2(11, 7);
+            if (stockDraft.Code.Scripts.Any(h => h.Walk().Any(n => n.Kind == Op.Space)))
+                reveal = stockDraft.Code.Scripts.First(h => h.Walk().Any(n => n.Kind == Op.Space));
+            category =
+                o.Id == "Homing" || o.Id == "TargetBounce" || o.Id == "RadarShot" ? 8
+                : stockDraft.Code.Scripts.Any(h => h.Kind == Op.Hat && h.Code == 9) ? 9
+                : o.Id == "Grow" ? 7
+                : 1;
             if (o.Id == "Grow")
                 valueTarget = Flow.Bullet;
             else if (o.Recipes.Values.Any(n => n.Kind == Op.Bundle))
@@ -99,7 +107,11 @@ namespace Kixha
             index = Data.Cards.Count - 1;
             numberKey = "";
             ResetBoard();
-            category = o.Id == "Grow" ? 7 : 1;
+            category =
+                o.Id == "Homing" || o.Id == "TargetBounce" || o.Id == "RadarShot" ? 8
+                : stockDraft.Code.Scripts.Any(h => h.Kind == Op.Hat && h.Code == 9) ? 9
+                : o.Id == "Grow" ? 7
+                : 1;
             if (o.Id == "Grow")
                 valueTarget = Flow.Bullet;
             else if (o.Recipes.Values.Any(n => n.Kind == Op.Bundle))
@@ -126,6 +138,9 @@ namespace Kixha
                 .SelectMany(r => r.Walk())
                 .Where(n =>
                     n.Kind == Op.Module
+                    || n.Kind == Op.Space
+                    || n.Kind == Op.Repeat
+                    || n.Kind == Op.Assign
                     || n.Kind == Op.Signal
                     || n.Kind == Op.Hat
                     || n.Kind == Op.Trait

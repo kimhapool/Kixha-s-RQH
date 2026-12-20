@@ -244,7 +244,12 @@ namespace Kixha
                     n.Kind == Op.Property
                     && n.Code < 4096
                     && n.A.Walk()
-                        .Any(a => a.Kind == Op.Sensor || a.Kind == Op.Base || a.Kind == Op.Current)
+                        .Any(a =>
+                            a.Kind == Op.Measure
+                            || a.Kind == Op.Sensor
+                            || a.Kind == Op.Base
+                            || a.Kind == Op.Current
+                        )
                     && parent != null
                     && Labels[parent.Code].StartsWith("탄환 생성")
                 )
@@ -256,6 +261,21 @@ namespace Kixha
             }
             foreach (var root in flow.Scripts.Where(r => r.Kind == Op.Hat))
                 Visit(root, null, 0);
+        }
+
+        static bool SameRecipe(Node a, Node b)
+        {
+            if (a == null || b == null)
+                return a == b;
+            return a.Kind == b.Kind
+                && a.Code == b.Code
+                && a.Value == b.Value
+                && SameRecipe(a.A, b.A)
+                && SameRecipe(a.B, b.B)
+                && a.Body.Count == b.Body.Count
+                && a.Else.Count == b.Else.Count
+                && a.Body.Zip(b.Body, SameRecipe).All(x => x)
+                && a.Else.Zip(b.Else, SameRecipe).All(x => x);
         }
 
         public void Upgrade(Flow flow)
@@ -298,6 +318,28 @@ namespace Kixha
                     n.Body = recipe.Copy().Body;
                 }
             }
+            // Expand unmodified legacy stock bundles only. Retain hand-edited component trees.
+            int preset =
+                Id == "Homing" ? 0
+                : Id == "TargetBounce" ? 1
+                : Id == "RadarShot" ? 4
+                : -1;
+            int feature = preset == 4 ? 2 : 0;
+            if (
+                preset < 0
+                || !Recipes.TryGetValue(feature, out var tree)
+                || flow.Names.Length > Flow.MaxVars - 9
+            )
+                return;
+            var bundle = flow.Initial()
+                .FirstOrDefault(n => n.Kind == Op.Bundle && n.Code == feature);
+            if (bundle == null || !SameRecipe(bundle, tree))
+                return;
+            var parentHat = flow.Scripts.First(h => h.Body.Contains(bundle));
+            parentHat.Body.Remove(bundle);
+            if (parentHat.Body.Count == 0)
+                flow.Scripts.Remove(parentHat);
+            Mechanics.Insert(flow, preset);
         }
 
         public void Capture()
@@ -414,7 +456,6 @@ namespace Kixha
         public const int MaxSize = 32 * 1024 * 1024,
             MaxImage = 3 * 1024 * 1024;
         public string Title = "나의 카드팩";
-        public int Custom = 35;
         public List<Design> Cards = new List<Design>(),
             Edits = new List<Design>();
 
@@ -422,17 +463,13 @@ namespace Kixha
             new Pack
             {
                 Title = Title,
-                Custom = Custom,
                 Cards = Cards.Select(c => c.Copy()).ToList(),
                 Edits = Edits.Select(c => c.Copy()).ToList(),
             };
 
-        public static bool Choose(int percent, double roll, int normal, int custom) =>
-            custom > 0 && (normal == 0 || percent == 100 || roll * 100 < percent);
-
         public static Pack Sample()
         {
-            var p = new Pack { Title = "궤도 이탈", Custom = 40 };
+            var p = new Pack { Title = "궤도 이탈" };
             p.Cards.Add(
                 new Design
                 {
@@ -505,7 +542,7 @@ namespace Kixha
         {
             Valid(Title, 40);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Check(Custom >= 0 && Custom <= 100 && Cards.Count <= 100 && Edits.Count <= 256);
+            Check(Cards.Count <= 100 && Edits.Count <= 256);
             long size = 0;
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in Cards.Concat(Edits))
@@ -601,26 +638,15 @@ namespace Kixha
             using (var m = new MemoryStream())
             using (var w = new BinaryWriter(m, Utf))
             {
-                bool extended = Edits.Concat(Cards).Any(d => d.Code != null && d.Code.Extended);
-                bool linked =
-                    extended || Edits.Any(c => c.Code != null) || Cards.Any(c => c.Source != "");
-                bool advanced = linked || Cards.Any(c => c.Code != null);
-                w.Write(
-                    extended ? 0x04454352
-                    : linked ? 0x03454352
-                    : advanced ? 0x02454352
-                    : 0x01454352
-                );
+                w.Write(0x05454352);
                 w.Write(Title);
-                w.Write(Custom);
                 foreach (var list in new[] { Cards, Edits })
                 {
                     w.Write(list.Count);
                     foreach (var c in list)
                     {
                         w.Write(c.Id);
-                        if (linked)
-                            w.Write(c.Source);
+                        w.Write(c.Source);
                         w.Write(c.Title);
                         w.Write(c.Text);
                         w.Write(c.Art);
@@ -636,11 +662,8 @@ namespace Kixha
                             w.Write(s.Every);
                             w.Write(s.Hp);
                         }
-                        if (advanced)
-                        {
-                            w.Write(c.Code != null);
-                            c.Code?.Write(w, extended);
-                        }
+                        w.Write(c.Code != null);
+                        c.Code?.Write(w, true);
                     }
                 }
                 Check(m.Length <= MaxSize - 32);
@@ -664,8 +687,11 @@ namespace Kixha
                         || magic == 0x02454352
                         || magic == 0x03454352
                         || magic == 0x04454352
+                        || magic == 0x05454352
                 );
-                var p = new Pack { Title = r.ReadString(), Custom = r.ReadInt32() };
+                var p = new Pack { Title = r.ReadString() };
+                if (magic < 0x05454352)
+                    r.ReadInt32(); // Discard retired group ratio.
                 foreach (var list in new[] { p.Cards, p.Edits })
                 {
                     int n = r.ReadInt32();
@@ -698,7 +724,7 @@ namespace Kixha
                                 )
                             );
                         if (magic != 0x01454352 && r.ReadBoolean())
-                            c.Code = Flow.Read(r, magic == 0x04454352);
+                            c.Code = Flow.Read(r, magic >= 0x04454352);
                         list.Add(c);
                     }
                 }

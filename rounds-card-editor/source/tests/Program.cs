@@ -31,7 +31,23 @@ class Tests
         );
         try
         {
-            Blocks.Run(Path.Combine(examples, "Orbit.cardpack"));
+            MechanicsTests.Run(examples);
+            if (args.Contains("--upgrade-examples"))
+            {
+                foreach (var file in Directory.GetFiles(examples, "*.cardpack"))
+                    Pack.Save(file, Pack.Load(file).EditorBytes());
+                return;
+            }
+            if (args.Contains("--prism"))
+            {
+                Pack.Save(
+                    Path.Combine(examples, "Prism.cardpack"),
+                    MechanicsTests.Sample().EditorBytes()
+                );
+                return;
+            }
+            MechanicsTests.Run(Path.Combine(examples, "../tests/legacy"));
+            Blocks.Run(Path.Combine(examples, "../tests/legacy/Orbit.cardpack"));
         }
         catch (Exception ex)
         {
@@ -102,7 +118,7 @@ class Tests
         Expect(next.Encode().SequenceEqual(bytes) && next.Edits[0].Steps[0].Value == 2.6f);
         next.Edits.Clear();
         next.Cards.RemoveAt(0);
-        next.Custom = 57;
+        Expect(bytes[3] == 5);
         Expect(Pack.Decode(next.Encode()).Cards.Count == 2 && p.Cards.Count == 3);
         bytes[9] ^= 1;
         Bad(() => Pack.Decode(bytes));
@@ -111,7 +127,7 @@ class Tests
         broken.Cards.Add(c);
         Bad(() => broken.Encode());
         broken = p.Copy();
-        broken.Custom = 101;
+        broken.Title = "";
         Bad(() => broken.Encode());
         broken = p.Copy();
         broken.Cards[0].Steps[0].Value = float.NaN;
@@ -125,12 +141,6 @@ class Tests
         broken = p.Copy();
         broken.Cards[0].Title = "<size>";
         Bad(() => broken.Encode());
-        for (int i = 0; i <= 100; i++)
-            Expect(
-                Enumerable.Range(0, 10000).Count(j => Pack.Choose(i, (j + .5) / 10000, 20, 5))
-                    == i * 100
-            );
-        Expect(!Pack.Choose(100, .1, 10, 0) && Pack.Choose(0, .8, 0, 2));
         int count = 0;
         var rule = new Step(Step.Heal, 20, 3, 2, 40);
         Expect(
@@ -151,7 +161,7 @@ class Tests
         big.Cards.Add(new Design());
         Bad(() => big.Encode());
         Console.WriteLine(
-            "PASS: mixed packs, editing, validation, event counters, stacking, 101 ratios, capacity"
+            "PASS: mixed packs, editing, validation, event counters, stacking, v5, capacity"
         );
     }
 }

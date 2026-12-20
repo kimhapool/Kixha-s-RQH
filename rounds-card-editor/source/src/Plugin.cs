@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Kixha
 {
-    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.4.0")]
+    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.5.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         static Plugin self;
@@ -101,13 +101,6 @@ namespace Kixha
             ui.Data = new Pack();
             try
             {
-                patch.Patch(
-                    Ty("CardChoice").GetMethod("GetRandomCard", Members)
-                        ?? Ty("CardChoice").GetMethod("GetRanomCard", Members)
-                        ?? throw new MissingMethodException("CardChoice", "GetRanomCard"),
-                    prefix: new HarmonyMethod(typeof(Plugin), nameof(Draw)),
-                    finalizer: new HarmonyMethod(typeof(Plugin), nameof(Restore))
-                );
                 Hook("CardChoice", "GetCardPath", nameof(CardPath), true);
                 Hook("CardInfo", "Awake", nameof(Prepare), true);
                 Hook("CardInfo", "Awake", nameof(LocalFont));
@@ -115,6 +108,8 @@ namespace Kixha
                 PatchSignedStats();
                 Hook("Gun", "BulletInit", nameof(ProjectileCreated));
                 Hook("ProjectileHit", "RPCA_DoHit", nameof(ProjectileImpact), true);
+                Hook("RayCastTrail", "Update", nameof(CheckPath), true);
+                Hook("RayHitReflect", "DoHitEffect", nameof(AfterBounce));
                 Hook("Player", "FullReset", nameof(ResetPlayer), true);
                 Hook(
                     "Block",
@@ -333,14 +328,13 @@ namespace Kixha
             }
             try
             {
-                string file = Path.Combine(Paths.ConfigPath, "Kixha.Stock.0.4.0.cardpack");
+                string file = Path.Combine(Paths.ConfigPath, "Kixha.Stock.0.5.0.cardpack");
                 if (!File.Exists(file))
                     File.WriteAllBytes(
                         file,
                         new Pack
                         {
                             Title = "기본 카드",
-                            Custom = 0,
                             Edits = ui.Library.Select(o => o.Template).ToList(),
                         }.Encode()
                     );
@@ -700,42 +694,7 @@ namespace Kixha
             }
         }
 
-        static bool Draw(Component __instance, ref GameObject __result, ref Array __state)
-        {
-            if (self.created.Count == 0 || __instance != self.choice)
-                return true;
-            var used = new HashSet<string>();
-            if (Get(__instance, "spawnedCards") is IEnumerable spawned)
-                foreach (var obj in spawned)
-                    if (obj is GameObject g && g)
-                        used.Add(Key(g));
-            var candidates = self.created.Where(c => c && !used.Contains(c.name)).ToArray();
-            if (
-                !Pack.Choose(
-                    self.active.Custom,
-                    UnityEngine.Random.value,
-                    self.stock.Length,
-                    candidates.Length
-                )
-            )
-            {
-                __state = (Array)Get(__instance, "cards");
-                Put(__instance, "cards", self.stock);
-                return true;
-            }
-            int Weight(Component c) => new[] { 8, 4, 1 }[self.custom[c.name].Rarity];
-            int roll = UnityEngine.Random.Range(0, candidates.Sum(Weight));
-            __result = candidates.First(c => (roll -= Weight(c)) < 0).gameObject;
-            return false;
-        }
-
-        static void Restore(Component __instance, Array __state)
-        {
-            if (__state != null)
-                Put(__instance, "cards", __state);
-        }
-
-        sealed class Effects
+        internal sealed class Effects
         {
             public Component Player,
                 Data,
@@ -796,6 +755,9 @@ namespace Kixha
             }
             var runner = new Machine(d.Code ?? Flow.ConvertLegacy(d.Steps));
             runner.CardId = d.Id;
+            var cursor = new Shot.Cursor(group);
+            runner.Measure = cursor.Read;
+            runner.Space = cursor.Do;
             runner.Act = (id, value) => ApplyAction(group, runner, id, value);
             runner.Modify = (key, v) => ModifyRuntime(group, key, v);
             runner.ReadValue = key => key < Flow.Bullet ? AccessStat(group, key) : 0;

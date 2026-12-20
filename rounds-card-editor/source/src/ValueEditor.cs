@@ -238,11 +238,15 @@ namespace Kixha
             previewShot.Values[100] = 1;
             previewShot.Values[101] = 55;
             previewShot.Values[103] = 20;
+            if (spatialPreview)
+                range = new RangeTest(previewShot, Card, Trace) { Aim = aim, Cover = cover };
             foreach (var key in Enumerable.Range(100, Flow.BulletNames.Length))
                 previewShot.ReadStat(key, true);
             previewShot.WriteValue = (k, v) =>
             {
-                if (k >= Flow.Bullet)
+                if (range != null)
+                    range.Write(k, v);
+                if (k >= Flow.Bullet && (!spatialPreview || k < 113))
                     Trace(Flow.BulletNames[k - Flow.Bullet] + "   " + Stat.F(v));
             };
             previewShot.ApplyDefaults(sim);
@@ -258,6 +262,8 @@ namespace Kixha
             var v = m.Inputs;
             v[13] = dt;
             v[14] = previewAge += dt;
+            if (range != null && !range.Move(dt))
+                return;
             v[12] = Math.Abs(m.ReadStat(103)) * dt;
             v[11] += v[12];
             m.Tick(dt);
@@ -302,7 +308,12 @@ namespace Kixha
                         StepPreview(.05f);
                     }
                     if (i == 8)
-                        previewShot.Fire(8);
+                    {
+                        if (range != null)
+                            range.Wall();
+                        else
+                            previewShot.Fire(8);
+                    }
                 }
             }
             if (shot != null)

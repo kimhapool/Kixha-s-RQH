@@ -676,6 +676,11 @@ namespace Kixha
                     o.Recipes[i] = recipe.root;
             }
             o.Upgrade(o.Template.Code);
+            if (o.Id == "Bouncy" || o.Id == "Mayhem" || o.Id == "Riccochet" || o.Id == "Trickster")
+            {
+                Mechanics.Insert(o.Template.Code, 2);
+                Mechanics.Insert(o.Template.Code, 3);
+            }
         }
 
         internal static void UpgradeSources(Pack pack, List<Original> library)

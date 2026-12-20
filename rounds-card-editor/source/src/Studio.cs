@@ -781,48 +781,19 @@ namespace Kixha
                 }
             }
             Stroke(R(52, 640, 1416, 175), line, panel, 20);
-            T(R(86, 653, 250, 62), "등장 가중치", 22, white, true);
-            T(R(373, 656, 270, 54), "일반   " + (100 - Data.Custom) + "%", 20, orange, true);
-            T(R(1160, 656, 265, 54), "커스텀   " + Data.Custom + "%", 20, mint, true, End);
-            if (B(R(84, 725, 57, 51), "−", soft, 23))
+            T(R(86, 661, 320, 40), "매치 카드 목록", 19, muted, true);
+            T(R(86, 698, 340, 86), (Library.Count + Data.Cards.Count) + "장", 41, white, true);
+            for (int j = 0; j < 3; j++)
             {
-                Checkpoint();
-                Data.Custom = Math.Max(0, Data.Custom - 1);
+                var count =
+                    Library.Count(o => o.Rarity == j) + Data.Cards.Count(c => c.Rarity == j);
+                float x = 445 + j * 340;
+                Box(R(x - 37, 675, 1, 104), line);
+                Circle(x + 7, 695, 6, rColors[j]);
+                T(R(x + 25, 675, 235, 40), rarities[j], 18, rColors[j], true);
+                T(R(x, 712, 250, 65), count + "장", 29, white, true);
             }
-            if (B(R(1379, 725, 57, 51), "+", soft, 23))
-            {
-                Checkpoint();
-                Data.Custom = Math.Min(100, Data.Custom + 1);
-            }
-            var bar = R(179, 715, 1162, 66);
-            var e = Event.current;
-            if (Hot(bar) && e.type == EventType.MouseDown)
-            {
-                Checkpoint();
-                sliding = true;
-            }
-            if (sliding && (e.type == EventType.MouseDrag || e.type == EventType.MouseDown))
-            {
-                Data.Custom = Mathf.Clamp(
-                    Mathf.RoundToInt(100 * (bar.xMax - e.mousePosition.x) / bar.width),
-                    0,
-                    100
-                );
-                e.Use();
-            }
-            if (e.rawType == EventType.MouseUp)
-                sliding = false;
-            float p = bar.xMax - Data.Custom * bar.width / 100f;
-            Round(R(bar.x, 739, bar.width, 20), orange, 10);
-            Round(R(p, 739, bar.xMax - p, 20), mint, 10);
-            for (int j = 1; j < 10; j++)
-                Box(R(bar.x + bar.width * j / 10, 740, 2, 18), Fade(bg, .3f));
-            Circle(p, 749, 22, bg);
-            Circle(p, 749, 17, white);
-            Circle(p, 749, 6, bg);
         }
-
-        bool sliding;
 
         void Originals()
         {

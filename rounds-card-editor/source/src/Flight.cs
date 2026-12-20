@@ -9,6 +9,7 @@ namespace Kixha
     [DefaultExecutionOrder(10000)]
     public sealed class FlightHost : MonoBehaviour
     {
+        internal Plugin.Shot Live;
         internal Action<float, bool> Step;
         internal Func<string, Machine> Resolve;
 
@@ -19,6 +20,7 @@ namespace Kixha
         void OnDestroy()
         {
             Step = null;
+            Live = null;
             Resolve = null;
         }
     }
@@ -41,14 +43,7 @@ namespace Kixha
             host.Resolve = bullet.Resolve;
         }
 
-        static void ProjectileImpact(Component __instance)
-        {
-            var host = __instance.GetComponent<FlightHost>();
-            if (host)
-                host.Step?.Invoke(0, true);
-        }
-
-        sealed class Shot
+        internal sealed partial class Shot
         {
             readonly Effects group;
             readonly FlightHost host;
@@ -86,6 +81,8 @@ namespace Kixha
             public Shot(Effects group, FlightHost host)
             {
                 this.group = group;
+                host.Live = this;
+                reflect = Part(host, "RayHitReflect");
                 this.host = host;
                 startScale = host.transform.localScale;
                 move = Part(host, "MoveTransform");
@@ -112,6 +109,16 @@ namespace Kixha
                         )
                             AccessTools.Method(t.GetType(), "Rescale").Invoke(t, null);
                     };
+                    var cursor = new Cursor(this);
+                    cursors.Add(cursor);
+                    customHit |= vm.Program.Scripts.Any(n =>
+                        n.Kind == Op.Hat && n.Code == 8 && n.Body.Count > 0
+                    );
+                    vm.Measure = cursor.Read;
+                    vm.Space = cursor.Do;
+                    customSweep |= vm.Program.Scripts.Any(n =>
+                        n.Kind == Op.Hat && n.Code == 9 && n.Body.Count > 0
+                    );
                     sources.Add(parent);
                     machines.Add(vm);
                 }
@@ -127,6 +134,14 @@ namespace Kixha
 
             float Read(int i)
             {
+                if (i == 13 || i == 14)
+                    return Velocity[i - 13];
+                if (i == 15 || i == 16)
+                    return host.transform.position[i - 15];
+                if (i >= 17)
+                    return reflect
+                        ? Convert.ToSingle(Get(reflect, bounceFields[i - 17]))
+                        : fallback[i - 17];
                 if (i == 0)
                     return scale;
                 if (i == 3 && move)
@@ -139,6 +154,29 @@ namespace Kixha
 
             void Write(int i, float v)
             {
+                if (i == 13 || i == 14)
+                {
+                    var vec = Velocity;
+                    vec[i - 13] = v;
+                    Velocity = vec;
+                    return;
+                }
+                if (i == 15 || i == 16)
+                {
+                    var pos = host.transform.position;
+                    pos[i - 15] = v;
+                    host.transform.position = pos;
+                    return;
+                }
+                if (i >= 17)
+                {
+                    if (i == 17)
+                        v = Mathf.Round(v);
+                    fallback[i - 17] = v;
+                    if (reflect)
+                        Put(reflect, bounceFields[i - 17], i == 17 ? (object)(int)v : v);
+                    return;
+                }
                 if (i == 0)
                 {
                     scale = v;
@@ -186,6 +224,15 @@ namespace Kixha
                         radius = Read(11);
                         width = Read(12);
                         direction = ((Vector3)Get(move, "velocity")).normalized;
+                        var sync = Part(host, "SyncProjectile");
+                        if (
+                            sync
+                            && machines.Any(m =>
+                                m.Program.Scripts.SelectMany(h => h.Walk())
+                                    .Any(n => n.Kind == Op.Space)
+                            )
+                        )
+                            Put(sync, "active", true);
                         if (direction.sqrMagnitude == 0)
                             direction = host.transform.forward;
                         foreach (var vm in machines)
