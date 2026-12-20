@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Kixha.CardEditor</AssemblyName>
+    <Version>0.3.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RoundsDir Condition="'$(RoundsDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\ROUNDS</RoundsDir>
+    <Managed Condition="'$(Managed)'==''">$(RoundsDir)\Rounds_Data\Managed</Managed>
+    <Core Condition="'$(Core)'==''">$(RoundsDir)\BepInEx\core</Core>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/*.cs"/>
+    <Reference Include="$(Core)/BepInEx.dll;$(Core)/0Harmony.dll" Private="false"/>
+    <Reference Include="$(Managed)/Unity.TextMeshPro.dll;$(Managed)/UnityEngine.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.Input*Module.dll;$(Managed)/UnityEngine.IMGUIModule.dll;$(Managed)/UnityEngine.TextRenderingModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/UnityEngine.UIModule.dll" Private="false"/>
+  </ItemGroup>
+</Project>

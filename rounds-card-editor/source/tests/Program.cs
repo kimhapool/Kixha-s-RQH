@@ -1,0 +1,152 @@
+using System;
+using System.IO;
+using System.Linq;
+using Kixha;
+
+class Tests
+{
+    static void Expect(bool b)
+    {
+        if (!b)
+            throw new Exception("Assertion failed");
+    }
+
+    static void Bad(Action run)
+    {
+        try
+        {
+            run();
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new Exception("Invalid pack accepted");
+    }
+
+    static void Main(string[] args)
+    {
+        var examples = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "../../../../examples")
+        );
+        try
+        {
+            Blocks.Run(Path.Combine(examples, "Orbit.cardpack"));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.GetType().Name + " " + ex.Message);
+            Environment.ExitCode = 1;
+            return;
+        }
+        if (args.Length > 0 && args[0] == "--pulse")
+        {
+            Pack.Save(Path.Combine(examples, "Pulse.cardpack"), Blocks.Pulse().EditorBytes());
+            return;
+        }
+        var p = Pack.Sample();
+        if (args.Length > 0 && args[0] == "--circuit")
+        {
+            p.Title = "Circuit";
+            foreach (var card in p.Cards)
+                card.Open();
+            p.Cards.Insert(
+                0,
+                new Design
+                {
+                    Title = "에너지 회로",
+                    Art = 3,
+                    Code = Flow.Combo(),
+                }
+            );
+            p.Edits.Add(
+                new Design
+                {
+                    Id = "Barrage",
+                    Title = "BARRAGE",
+                    Steps = { new Step(0, 1.25f) },
+                }
+            );
+            Pack.Save(Path.Combine(examples, "Circuit.cardpack"), p.Encode());
+            return;
+        }
+        if (args.Length > 0)
+            Pack.Save(args[0], p.Encode());
+        var c = p.Cards[1];
+        Expect(Math.Abs(c.Values()[26] - .72f) < .00001f);
+        c.Steps.Add(new Step(31, 15));
+        Expect(c.Values()[31] == 25);
+        var e = new Design { Id = "Stock", Title = "일반 카드" };
+        if (args.Length > 1)
+        {
+            var fixture = p.Copy();
+            fixture.Edits.Add(
+                new Design
+                {
+                    Title = "TestCard",
+                    Id = "TestCard",
+                    Steps = new System.Collections.Generic.List<Step> { new Step(0, 2.5f) },
+                }
+            );
+            Pack.Save(args[1], fixture.Encode());
+        }
+        e.Steps.Add(new Step(0, 2.6f));
+        p.Edits.Add(e);
+        var bytes = p.Encode();
+        var next = Pack.Decode(bytes);
+        Expect(next.Encode().SequenceEqual(bytes) && next.Edits[0].Steps[0].Value == 2.6f);
+        next.Edits.Clear();
+        next.Cards.RemoveAt(0);
+        next.Custom = 57;
+        Expect(Pack.Decode(next.Encode()).Cards.Count == 2 && p.Cards.Count == 3);
+        bytes[9] ^= 1;
+        Bad(() => Pack.Decode(bytes));
+        Bad(() => Pack.Decode(new byte[2]));
+        var broken = p.Copy();
+        broken.Cards.Add(c);
+        Bad(() => broken.Encode());
+        broken = p.Copy();
+        broken.Custom = 101;
+        Bad(() => broken.Encode());
+        broken = p.Copy();
+        broken.Cards[0].Steps[0].Value = float.NaN;
+        Bad(() => broken.Encode());
+        broken = p.Copy();
+        broken.Cards[0].Steps[0].Id = -1;
+        Bad(() => broken.Encode());
+        broken = p.Copy();
+        broken.Cards[0].Picture = new byte[101];
+        Bad(() => broken.Encode());
+        broken = p.Copy();
+        broken.Cards[0].Title = "<size>";
+        Bad(() => broken.Encode());
+        for (int i = 0; i <= 100; i++)
+            Expect(
+                Enumerable.Range(0, 10000).Count(j => Pack.Choose(i, (j + .5) / 10000, 20, 5))
+                    == i * 100
+            );
+        Expect(!Pack.Choose(100, .1, 10, 0) && Pack.Choose(0, .8, 0, 2));
+        int count = 0;
+        var rule = new Step(Step.Heal, 20, 3, 2, 40);
+        Expect(
+            !rule.Fires(ref count, 20)
+                && rule.Fires(ref count, 40)
+                && !rule.Fires(ref count, 10)
+                && !rule.Fires(ref count, 41)
+        );
+        var big = new Pack();
+        for (int i = 0; i < 100; i++)
+        {
+            var d = new Design();
+            for (int j = 0; j < 48; j++)
+                d.Steps.Add(new Step(0, 1.1f));
+            big.Cards.Add(d);
+        }
+        Expect(Pack.Decode(big.Encode()).Cards.Count == 100);
+        big.Cards.Add(new Design());
+        Bad(() => big.Encode());
+        Console.WriteLine(
+            "PASS: mixed packs, editing, validation, event counters, stacking, 101 ratios, capacity"
+        );
+    }
+}

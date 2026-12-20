@@ -1,0 +1,520 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Kixha
+{
+    public sealed class Stat
+    {
+        public readonly string Group,
+            Key,
+            Name;
+        public readonly float Min,
+            Max,
+            Default;
+        public readonly bool Multiply,
+            Integer;
+
+        Stat(
+            string group,
+            string key,
+            string name,
+            float min,
+            float max,
+            bool mult = false,
+            bool integer = false
+        )
+        {
+            Group = group;
+            Key = key;
+            Name = name;
+            Min = min;
+            Max = max;
+            Multiply = mult;
+            Integer = integer;
+            Default = mult ? 1 : 0;
+        }
+
+        const string G = "Gun",
+            P = "CharacterStatModifiers",
+            B = "Block";
+        public static readonly Stat[] All =
+        {
+            new Stat(G, "damage", "피해량", .05f, 25, true),
+            new Stat(G, "attackSpeed", "발사 간격", .05f, 12, true),
+            new Stat(G, "reloadTime", "재장전 시간", .05f, 12, true),
+            new Stat(G, "ammo", "탄창 용량", -50, 80, false, true),
+            new Stat(G, "numberOfProjectiles", "투사체 수", 0, 24, false, true),
+            new Stat(G, "projectileSpeed", "탄속", .05f, 18, true),
+            new Stat(G, "reflects", "도탄 횟수", 0, 40, false, true),
+            new Stat(G, "bursts", "점사 횟수", 0, 12, false, true),
+            new Stat(G, "spread", "탄 퍼짐", -1, 2),
+            new Stat(G, "gravity", "탄환 중력", -5, 10, true),
+            new Stat(G, "knockback", "밀치기", -10, 25, true),
+            new Stat(G, "size", "탄환 크기", -.9f, 15),
+            new Stat(G, "dmgMOnBounce", "도탄 후 피해", .05f, 8, true),
+            new Stat(G, "speedMOnBounce", "도탄 후 속도", .05f, 8, true),
+            new Stat(G, "percentageDamage", "체력 비례 피해", 0, 1),
+            new Stat(G, "slow", "둔화", 0, 1),
+            new Stat(P, "health", "최대 체력", .05f, 30, true),
+            new Stat(P, "movementSpeed", "이동 속도", .05f, 10, true),
+            new Stat(P, "jump", "점프력", .1f, 10, true),
+            new Stat(P, "numberOfJumps", "추가 점프", 0, 30, false, true),
+            new Stat(P, "gravity", "중력", .05f, 6, true),
+            new Stat(P, "sizeMultiplier", "몸 크기", .1f, 8, true),
+            new Stat(P, "lifeSteal", "흡혈", 0, 5),
+            new Stat(P, "regen", "초당 회복", 0, 200),
+            new Stat(P, "respawns", "부활 횟수", 0, 10, false, true),
+            new Stat(P, "secondsToTakeDamageOver", "피해 분산 시간", 0, 30),
+            new Stat(B, "cdMultiplier", "방어 쿨타임", .05f, 10, true),
+            new Stat(B, "cdAdd", "방어 대기 초", -5, 15),
+            new Stat(B, "additionalBlocks", "추가 방어", 0, 12, false, true),
+            new Stat(B, "healing", "방어 시 회복", 0, 300),
+            new Stat(B, "forceToAdd", "방어 돌진", -80, 80),
+            new Stat(B, "forceToAddUp", "방어 도약", -80, 80),
+            new Stat(G, "bulletDamageMultiplier", "탄환 피해", .05f, 25, true),
+            new Stat(G, "reloadTimeAdd", "재장전 초", -5, 15),
+            new Stat(G, "multiplySpread", "탄 퍼짐 배율", 0, 10, true),
+            new Stat(G, "evenSpread", "균등 분산", 0, 2),
+            new Stat(G, "drag", "탄환 저항", -5, 15),
+            new Stat(G, "timeBetweenBullets", "점사 간격", -1, 5),
+            new Stat(G, "projectielSimulatonSpeed", "탄환 시간", .05f, 8, true),
+            new Stat(G, "recoilMuiltiplier", "반동", -10, 20, true),
+            new Stat(G, "ammoReg", "탄약 재생", 0, 50),
+            new Stat(G, "damageAfterDistanceMultiplier", "거리별 피해", .05f, 8, true),
+            new Stat(G, "chargeNumberOfProjectilesTo", "충전 투사체", 0, 24, false, true),
+            new Stat(G, "chargeSpreadTo", "충전 분산", 0, 3),
+            new Stat(G, "chargeRecoilTo", "충전 반동", -20, 20),
+        };
+
+        public float Limit(float v) =>
+            Math.Min(Max, Math.Max(Min, Integer ? (float)Math.Round(v) : v));
+
+        public static string F(float v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+
+        public string Show(float v) =>
+            (
+                Multiply ? "× "
+                : v >= 0 ? "+ "
+                : ""
+            ) + F(v);
+    }
+
+    public sealed class Step
+    {
+        public int Id,
+            When,
+            Every,
+            Hp;
+        public float Value;
+        public const int Heal = 100,
+            Ready = 101,
+            Refill = 102,
+            Percent = 103;
+        public static readonly string[] Events =
+        {
+            "획득",
+            "방어",
+            "명중",
+            "피격",
+            "재장전",
+            "발사",
+        };
+        public static readonly string[] Actions =
+        {
+            "체력 회복",
+            "방어 충전",
+            "탄창 충전",
+            "최대 체력 % 회복",
+        };
+
+        public Step(int id, float value, int when = 0, int every = 1, int hp = 100)
+        {
+            Id = id;
+            Value = value;
+            When = when;
+            Every = every;
+            Hp = hp;
+        }
+
+        public Step Copy() => (Step)MemberwiseClone();
+
+        public string Label => When == 0 ? Stat.All[Id].Name : Actions[Id - Heal];
+        public string Amount =>
+            When == 0 ? Stat.All[Id].Show(Value)
+            : Id == Ready || Id == Refill ? ""
+            : Stat.F(Value) + (Id == Percent ? "%" : "");
+        public string Summary =>
+            When == 0
+                ? Label + " " + Amount
+                : Events[When]
+                    + (Every > 1 ? " " + Every + "회" : "")
+                    + (Hp < 100 ? " HP≤" + Hp + "%" : "")
+                    + " → "
+                    + Label
+                    + " "
+                    + Amount;
+
+        public float Limit(float v) =>
+            When == 0 ? Stat.All[Id].Limit(v)
+            : Id == Ready || Id == Refill ? 1
+            : Math.Min(Id == Percent ? 100 : 500, Math.Max(1, v));
+
+        public bool Fires(ref int count, float hp)
+        {
+            if (++count < Every)
+                return false;
+            count = 0;
+            return hp <= Hp;
+        }
+    }
+
+    public sealed class Design
+    {
+        public string Id = Guid.NewGuid().ToString("N"),
+            Title = "새 카드",
+            Text = "";
+        public int Art,
+            Rarity;
+        public byte[] Picture = Array.Empty<byte>();
+        public Flow Code;
+
+        public Flow Open()
+        {
+            if (Code == null)
+            {
+                Code = Flow.ConvertLegacy(Steps);
+                Steps.Clear();
+            }
+            return Code;
+        }
+
+        public List<Step> Steps = new List<Step>();
+
+        public Design Copy()
+        {
+            var c = (Design)MemberwiseClone();
+            c.Code = Code?.Copy();
+            c.Steps = Steps.Select(s => s.Copy()).ToList();
+            return c;
+        }
+
+        public Dictionary<int, float> Values()
+        {
+            var d = new Dictionary<int, float>();
+            foreach (var s in Code != null ? Code.Traits() : Steps.Where(x => x.When == 0))
+            {
+                var st = Stat.All[s.Id];
+                if (!d.TryGetValue(s.Id, out float v))
+                    v = st.Default;
+                d[s.Id] = st.Limit(st.Multiply ? v * s.Value : v + s.Value);
+            }
+            return d;
+        }
+    }
+
+    public sealed class Pack
+    {
+        public const int MaxSize = 32 * 1024 * 1024,
+            MaxImage = 3 * 1024 * 1024;
+        public string Title = "나의 카드팩";
+        public int Custom = 35;
+        public List<Design> Cards = new List<Design>(),
+            Edits = new List<Design>();
+
+        public Pack Copy() =>
+            new Pack
+            {
+                Title = Title,
+                Custom = Custom,
+                Cards = Cards.Select(c => c.Copy()).ToList(),
+                Edits = Edits.Select(c => c.Copy()).ToList(),
+            };
+
+        public static bool Choose(int percent, double roll, int normal, int custom) =>
+            custom > 0 && (normal == 0 || percent == 100 || roll * 100 < percent);
+
+        public static Pack Sample()
+        {
+            var p = new Pack { Title = "궤도 이탈", Custom = 40 };
+            p.Cards.Add(
+                new Design
+                {
+                    Title = "반사 궤도",
+                    Text = "세 번째 명중마다 방어를 충전합니다.",
+                    Rarity = 1,
+                    Art = 0,
+                    Steps = new List<Step>
+                    {
+                        new Step(6, 3),
+                        new Step(12, 1.25f),
+                        new Step(0, .8f),
+                        new Step(Step.Ready, 1, 2, 3),
+                    },
+                }
+            );
+            p.Cards.Add(
+                new Design
+                {
+                    Title = "비상 착륙",
+                    Text = "체력이 절반 이하일 때 방어하면 회복합니다.",
+                    Art = 1,
+                    Steps = new List<Step>
+                    {
+                        new Step(26, .8f),
+                        new Step(26, .9f),
+                        new Step(31, 10),
+                        new Step(Step.Percent, 18, 1, 1, 50),
+                    },
+                }
+            );
+            p.Cards.Add(
+                new Design
+                {
+                    Title = "혜성 폭풍",
+                    Text = "여섯 발마다 탄창이 충전됩니다.",
+                    Art = 2,
+                    Rarity = 2,
+                    Steps = new List<Step>
+                    {
+                        new Step(4, 4),
+                        new Step(8, .18f),
+                        new Step(0, .55f),
+                        new Step(3, 4),
+                        new Step(Step.Refill, 1, 5, 6),
+                    },
+                }
+            );
+            return p;
+        }
+
+        static void Check(bool ok)
+        {
+            if (!ok)
+                throw new InvalidDataException("카드팩 형식 또는 값이 잘못되었습니다.");
+        }
+
+        static string Valid(string t, int length, bool blank = false)
+        {
+            Check(
+                t != null
+                    && t.Length <= length
+                    && (blank || !string.IsNullOrWhiteSpace(t))
+                    && t.All(c => !char.IsControl(c) && c != '<' && c != '>')
+            );
+            return t;
+        }
+
+        public void Validate()
+        {
+            Valid(Title, 40);
+            Check(Custom >= 0 && Custom <= 100 && Cards.Count <= 100 && Edits.Count <= 256);
+            long size = 0;
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in Cards.Concat(Edits))
+            {
+                bool edit = Edits.Contains(c);
+                Check(ids.Add(Valid(c.Id, 160)) && (edit || Guid.TryParseExact(c.Id, "N", out _)));
+                Valid(c.Title, 48);
+                Valid(c.Text, 120, true);
+                Check(
+                    c.Art >= 0
+                        && c.Art < 6
+                        && c.Rarity >= 0
+                        && c.Rarity < 3
+                        && c.Picture.Length <= MaxImage
+                        && c.Steps.Count <= 48
+                );
+                if (c.Code != null)
+                {
+                    Check(!edit && c.Steps.Count == 0);
+                    c.Code.Validate();
+                }
+                size += c.Picture.Length;
+                Check(size < MaxSize);
+                if (c.Picture.Length > 0)
+                    Check(!edit && ImageOK(c.Picture));
+                var keys = new HashSet<int>();
+                foreach (var s in c.Steps)
+                {
+                    Check(
+                        s.When >= 0
+                            && s.When < Step.Events.Length
+                            && s.Every >= 1
+                            && s.Every <= 99
+                            && s.Hp >= 1
+                            && s.Hp <= 100
+                    );
+                    Check(
+                        s.When == 0
+                            ? s.Id >= 0 && s.Id < Stat.All.Length
+                            : !edit && s.Id >= Step.Heal && s.Id <= Step.Percent
+                    );
+                    Check(s.Limit(s.Value) == s.Value && (!edit || keys.Add(s.Id)));
+                }
+            }
+        }
+
+        // Only normalized PNGs are stored. Check IHDR before giving bytes to Unity.
+        public static bool ImageOK(byte[] b)
+        {
+            if (
+                b.Length < 33
+                || b.Length > MaxImage
+                || !b.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+            )
+                return false;
+            for (int i = 16; i <= 20; i += 4)
+                if (
+                    b[i] != 0
+                    || b[i + 1] != 0
+                    || b[i + 2] * 256 + b[i + 3] < 1
+                    || b[i + 2] * 256 + b[i + 3] > 1024
+                )
+                    return false;
+            return true;
+        }
+
+        static readonly Encoding Utf = new UTF8Encoding(false, true);
+
+        // A legacy pack must keep the same displayed code when a card is only viewed.
+        public byte[] EditorBytes()
+        {
+            if (Cards.All(c => c.Code != null))
+                return Encode();
+            var normalized = Copy();
+            foreach (var card in normalized.Cards)
+                card.Open();
+            return normalized.Encode();
+        }
+
+        public byte[] Encode()
+        {
+            Validate();
+            using (var m = new MemoryStream())
+            using (var w = new BinaryWriter(m, Utf))
+            {
+                bool advanced = Cards.Any(c => c.Code != null);
+                w.Write(advanced ? 0x02454352 : 0x01454352);
+                w.Write(Title);
+                w.Write(Custom);
+                foreach (var list in new[] { Cards, Edits })
+                {
+                    w.Write(list.Count);
+                    foreach (var c in list)
+                    {
+                        w.Write(c.Id);
+                        w.Write(c.Title);
+                        w.Write(c.Text);
+                        w.Write(c.Art);
+                        w.Write(c.Rarity);
+                        w.Write(c.Picture.Length);
+                        w.Write(c.Picture);
+                        w.Write(c.Steps.Count);
+                        foreach (var s in c.Steps)
+                        {
+                            w.Write(s.Id);
+                            w.Write(s.Value);
+                            w.Write(s.When);
+                            w.Write(s.Every);
+                            w.Write(s.Hp);
+                        }
+                        if (advanced)
+                        {
+                            w.Write(c.Code != null);
+                            c.Code?.Write(w);
+                        }
+                    }
+                }
+                Check(m.Length <= MaxSize - 32);
+                using (var sha = SHA256.Create())
+                    w.Write(sha.ComputeHash(m.ToArray()));
+                return m.ToArray();
+            }
+        }
+
+        public static Pack Decode(byte[] b)
+        {
+            Check(b.Length <= MaxSize && b.Length >= 48);
+            using (var sha = SHA256.Create())
+                Check(sha.ComputeHash(b, 0, b.Length - 32).SequenceEqual(b.Skip(b.Length - 32)));
+            using (var m = new MemoryStream(b, 0, b.Length - 32))
+            using (var r = new BinaryReader(m, Utf))
+            {
+                int magic = r.ReadInt32();
+                Check(magic == 0x01454352 || magic == 0x02454352);
+                var p = new Pack { Title = r.ReadString(), Custom = r.ReadInt32() };
+                foreach (var list in new[] { p.Cards, p.Edits })
+                {
+                    int n = r.ReadInt32();
+                    Check(n >= 0 && n <= (list == p.Cards ? 100 : 256));
+                    for (int i = 0; i < n; i++)
+                    {
+                        var c = new Design
+                        {
+                            Id = r.ReadString(),
+                            Title = r.ReadString(),
+                            Text = r.ReadString(),
+                            Art = r.ReadInt32(),
+                            Rarity = r.ReadInt32(),
+                        };
+                        int len = r.ReadInt32();
+                        Check(len >= 0 && len <= MaxImage);
+                        c.Picture = r.ReadBytes(len);
+                        Check(c.Picture.Length == len);
+                        int steps = r.ReadInt32();
+                        Check(steps >= 0 && steps <= 48);
+                        for (int j = 0; j < steps; j++)
+                            c.Steps.Add(
+                                new Step(
+                                    r.ReadInt32(),
+                                    r.ReadSingle(),
+                                    r.ReadInt32(),
+                                    r.ReadInt32(),
+                                    r.ReadInt32()
+                                )
+                            );
+                        if (magic == 0x02454352 && r.ReadBoolean())
+                            c.Code = Flow.Read(r);
+                        list.Add(c);
+                    }
+                }
+                Check(m.Position == m.Length);
+                p.Validate();
+                return p;
+            }
+        }
+
+        public static Pack Load(string path)
+        {
+            using (var f = File.OpenRead(path))
+            {
+                Check(f.Length <= MaxSize);
+                using (var r = new BinaryReader(f))
+                    return Decode(r.ReadBytes((int)f.Length));
+            }
+        }
+
+        public static void Save(string path, byte[] bytes)
+        {
+            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                if (File.Exists(path))
+                    File.Replace(tmp, path, null);
+                else
+                    File.Move(tmp, path);
+            }
+            finally
+            {
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
+            }
+        }
+    }
+}
