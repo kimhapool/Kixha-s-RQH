@@ -31,6 +31,15 @@ class Tests
         );
         try
         {
+            CardFunctionTests.Run();
+            if (args.Contains("--nova"))
+            {
+                Pack.Save(
+                    Path.Combine(examples, "Nova.cardpack"),
+                    CardFunctionTests.Nova().EditorBytes()
+                );
+                return;
+            }
             MechanicsTests.Run(examples);
             if (args.Contains("--upgrade-examples"))
             {

@@ -193,7 +193,7 @@ namespace Kixha
                 scripted = vm.Program.Scripts.Any(n =>
                     n.Kind == Op.Hat && n.Code == 9 && n.Body.Count > 0
                 );
-                m.Values[113] = 20 * Attr("projectileSpeed", 1);
+                m.Values[113] = 20;
                 m.Values[114] = 0;
                 m.Values[103] = m.Values[113];
                 m.Values[104] = 0;

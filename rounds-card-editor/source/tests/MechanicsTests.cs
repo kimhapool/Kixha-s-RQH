@@ -174,7 +174,10 @@ public static class MechanicsTests
         {
             var old = Pack.Load(file);
             var upgraded = old.EditorBytes();
-            Assert(upgraded[3] == 5 && upgraded.SequenceEqual(Pack.Decode(upgraded).EditorBytes()));
+            Assert(
+                (upgraded[3] == 5 || upgraded[3] == 6)
+                    && upgraded.SequenceEqual(Pack.Decode(upgraded).EditorBytes())
+            );
         }
         Console.WriteLine(
             "PASS: target selection, nested sight tests, path filtering, vector reflection, retarget delay, migration"

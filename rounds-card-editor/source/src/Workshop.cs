@@ -22,6 +22,7 @@ namespace Kixha
             "값",
             "탐색",
             "충돌",
+            "기본 카드",
         };
         static readonly Color[] paint =
         {
@@ -35,6 +36,7 @@ namespace Kixha
             C(0x77E1D9),
             C(0x6FE6A2),
             C(0xFF99AB),
+            C(0xFFC58B),
         };
         static readonly Rect board = new Rect(318, 161, 853, 668);
         readonly List<Zone> zones = new List<Zone>(),
@@ -420,13 +422,13 @@ namespace Kixha
         void Simulator()
         {
             Round(R(1186, 161, 310, 668), panel, 16);
-            if (sim == null || sim.Program != FlowNow)
+            if (sim == null || previewSource != FlowNow)
             {
                 paused = false;
-                sim = new Machine(FlowNow);
+                PrepareStockPreview();
                 previewShot = null;
                 range = null;
-                spatialPreview = FlowNow.Scripts.Any(h =>
+                spatialPreview = sim.Program.Scripts.Any(h =>
                     h.Walk().Any(n => n.Kind == Op.Space || n.Kind == Op.Measure)
                 );
                 showRange = spatialPreview;
@@ -437,7 +439,10 @@ namespace Kixha
                 sim.Inputs[6] = 8;
                 report.Clear();
                 lit.Clear();
-                sim.Visit = n => lit[n] = Time.realtimeSinceStartup;
+                sim.Visit = n =>
+                    lit[previewLinks.TryGetValue(n, out var real) ? real : n] =
+                        Time.realtimeSinceStartup;
+                sim.UseStock = n => Trace(StockName(n));
                 sim.WriteValue = (id, v) => Trace(Flow.TargetName(id) + "  " + Stat.F(v));
                 sim.Modify = (id, v) => Trace(Stat.All[id].Name + "  " + Stat.All[id].Show(v));
                 sim.Attach = id => Trace(Flow.NativeNames[id]);
@@ -503,6 +508,8 @@ namespace Kixha
 
         int Category(Node n)
         {
+            if (n.Kind == Op.Stock)
+                return 10;
             if (n.Kind == Op.Space || n.Kind == Op.Measure)
                 return Mechanics.Target(n) ? 8 : 9;
             if (Flow.IsValue(n.Kind) || n.Kind == Op.Property)
@@ -546,6 +553,8 @@ namespace Kixha
         string Name(Node n)
         {
             int c = n.Code;
+            if (n.Kind == Op.Stock)
+                return StockName(n);
             if (n.Kind == Op.Space)
                 return Mechanics.Commands[c];
             if (n.Kind == Op.Measure)
@@ -603,6 +612,13 @@ namespace Kixha
 
         IEnumerable<Node> PaletteItems()
         {
+            if (category == 10)
+            {
+                foreach (var o in Library.OrderBy(o => o.Title, StringComparer.OrdinalIgnoreCase))
+                    if (sub == 0 || sub == o.Rarity + 1)
+                        yield return Node.Card(o.Id);
+                yield break;
+            }
             if (category >= 8)
             {
                 foreach (int ev in category == 8 ? new[] { 7, 10, 1 } : new[] { 9, 8, 10 })
@@ -775,7 +791,7 @@ namespace Kixha
         void Palette()
         {
             Round(R(23, 161, 280, 668), panel, 16);
-            for (int j = 0; j < cats.Length; j++)
+            for (int j = 0; j < 10; j++)
             {
                 var r = R(35 + j % 5 * 52, 175 + j / 5 * 40, 48, 35);
                 if (B(r, cats[j], category == j ? paint[j] : soft, 13))
@@ -788,16 +804,55 @@ namespace Kixha
                 if (j != category)
                     Round(R(r.center.x - 9, r.yMax - 3, 18, 3), paint[j], 1);
             }
-            string q = Field(R(36, 264, 253, 38), search, 25, "find", 15);
+            if (
+                B(
+                    R(36, 256, 253, 34),
+                    "기본 카드    " + Library.Count,
+                    category == 10 ? paint[10] : soft,
+                    15
+                )
+            )
+            {
+                category = 10;
+                sub = 0;
+                search = "";
+                scroll = Vector2.zero;
+                GUI.FocusControl(null);
+            }
+            string q = Field(R(36, 299, 253, 38), search, 25, "find", 15);
             if (search == "" && GUI.GetNameOfFocusedControl() != "find")
-                T(R(47, 264, 215, 38), cats[category] + " 블록 검색", 14, muted);
+                T(
+                    R(47, 299, 222, 38),
+                    category == 10 ? "카드 이름 검색" : cats[category] + " 블록 검색",
+                    14,
+                    muted
+                );
             if (q != search)
             {
                 search = q;
                 scroll.y = 0;
             }
-            int top = 316;
-            if (category >= 8)
+            int top = 351;
+            if (category == 10)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    if (
+                        B(
+                            R(36 + k * 64, 347, 60, 34),
+                            k == 0 ? "전체" : rarities[k - 1],
+                            sub == k ? paint[10] : soft,
+                            14
+                        )
+                    )
+                    {
+                        sub = k;
+                        scroll.y = 0;
+                    }
+                }
+                top = 394;
+            }
+            if (category == 8 || category == 9)
             {
                 int count = category == 8 ? 3 : 2;
                 int span = 256 / count;
@@ -806,7 +861,7 @@ namespace Kixha
                     int index = i == 2 ? 4 : (category - 8) * 2 + i;
                     if (
                         B(
-                            R(36 + i * span, 312, span - 6, 39),
+                            R(36 + i * span, 347, span - 6, 39),
                             "+ " + Mechanics.Presets[index],
                             paint[category],
                             index == 1 ? 12 : 14
@@ -817,19 +872,19 @@ namespace Kixha
                         return;
                     }
                 }
-                top = 360;
+                top = 395;
             }
             if (category == 7)
             {
-                if (B(R(36, 312, 249, 39), Flow.TargetName(valueTarget) + "   ▾", paint[7], 15))
+                if (B(R(36, 347, 249, 39), Flow.TargetName(valueTarget) + "   ▾", paint[7], 15))
                     BeginPicker(null);
-                top = 361;
+                top = 396;
             }
             if (category == 6)
             {
-                if (B(R(36, 312, 249, 39), "+  변수 만들기  ·  관리", purple, 15))
+                if (B(R(36, 347, 249, 39), "+  변수 만들기  ·  관리", purple, 15))
                     BeginVariables();
-                top = 360;
+                top = 395;
             }
             if (category == 1)
             {
@@ -839,7 +894,7 @@ namespace Kixha
                 for (int j = 0; j < groups; j++)
                     if (
                         B(
-                            R(36 + j * (256 / groups), 314, 256 / groups - 4, 33),
+                            R(36 + j * (256 / groups), 349, 256 / groups - 4, 33),
                             new[] { "전체", "무기", "캐릭터", "방어", "고유" }[j],
                             sub == j ? blue : soft,
                             14
@@ -849,17 +904,20 @@ namespace Kixha
                         sub = j;
                         scroll.y = 0;
                     }
-                top = 360;
+                top = 395;
             }
             var items = PaletteItems()
                 .Where(n =>
-                    (n.Kind == Op.Wait ? "몇 초 기다리기" : Name(n)).IndexOf(
-                        search,
-                        StringComparison.OrdinalIgnoreCase
-                    ) >= 0
+                    (
+                        n.Kind == Op.Stock ? StockKeywords(n)
+                        : n.Kind == Op.Wait ? "몇 초 기다리기"
+                        : Name(n)
+                    ).IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0
                 )
                 .ToList();
             var view = R(34, top, 261, 809 - top);
+            if (category == 10 && items.Count == 0)
+                T(R(37, 428, 243, 52), "검색 결과 없음", 16, muted, true, Mid);
             scroll = GUI.BeginScrollView(
                 view,
                 scroll,
@@ -912,7 +970,10 @@ namespace Kixha
                     name =
                         valueTitles[(int)n.Kind - (int)Op.Set]
                         + (n.A != null ? "   ( " + Stat.F(n.A.Value) + " )" : "");
-                T(R(10, y, 214, 42), name, name.Length > 14 ? 13 : 16, bg, true, Mid);
+                if (n.Kind == Op.Stock)
+                    DrawStockTile(n, y);
+                else
+                    T(R(10, y, 214, 42), name, name.Length > 14 ? 13 : 16, bg, true, Mid);
                 var hit = R(view.x + 4, view.y + y - scroll.y, 225, 42);
                 if (hit.center.y >= view.y - 20 && hit.center.y <= view.yMax + 20)
                     zones.Add(
@@ -1524,6 +1585,7 @@ namespace Kixha
                         z1.N.Kind == Op.Num
                         || z1.N.Kind == Op.Wait && z1.N.A.Kind == Op.Num
                         || z1.N.Kind == Op.Property && z1.N.A.Kind == Op.Num
+                        || z1.N.Kind == Op.Stock
                         || z1.N.Kind == Op.Trait
                         || z1.N.Kind == Op.Hat
                         || z1.N.Kind == Op.Read
@@ -1629,7 +1691,10 @@ namespace Kixha
             else if (board.Contains(point))
             {
                 Vector2 p = (point - board.position - pan - d.Offset) / zoom;
-                Node root = n.Root || n.Expr ? n : new Node(Op.Loose) { Body = d.Chain };
+                Node root =
+                    n.Root || n.Expr ? n
+                    : n.Kind == Op.Stock && d.FromPalette ? Node.Make(Op.Hat).With(n)
+                    : new Node(Op.Loose) { Body = d.Chain };
                 FlowNow.Scripts.Add(
                     root.At(Mathf.Max(-pan.x / zoom + 4, p.x), Mathf.Max(-pan.y / zoom + 14, p.y))
                 );
@@ -1752,7 +1817,10 @@ namespace Kixha
                     else
                     {
                         bool trait =
-                            n.Kind == Op.Trait || n.Kind == Op.Native || n.Kind == Op.Bundle;
+                            n.Kind == Op.Trait
+                            || n.Kind == Op.Native
+                            || n.Kind == Op.Bundle
+                            || n.Kind == Op.Stock;
                         if (selected != null && selected.Branch)
                         {
                             AppendAction(selected.Body, n);
@@ -1766,7 +1834,9 @@ namespace Kixha
                         var hat =
                             selected != null && selected.Kind == Op.Hat
                                 ? selected
-                                : FlowNow.Scripts.LastOrDefault(b => b.Kind == Op.Hat);
+                                : FlowNow.Scripts.LastOrDefault(b =>
+                                    b.Kind == Op.Hat && (n.Kind != Op.Stock || b.Code == 0)
+                                );
                         if (hat == null)
                         {
                             hat = Node.Make(
@@ -1788,7 +1858,19 @@ namespace Kixha
                                 );
                             FlowNow.Scripts.Add(hat);
                         }
-                        AppendAction(hat.Body, n);
+                        if (n.Kind == Op.Stock && hat.Code == 0)
+                            hat.Body.Insert(
+                                hat.Body.TakeWhile(b =>
+                                        b.Kind == Op.Stock
+                                        || b.Kind == Op.Trait
+                                        || b.Kind == Op.Bundle
+                                        || b.Kind == Op.Native
+                                    )
+                                    .Count(),
+                                n
+                            );
+                        else
+                            AppendAction(hat.Body, n);
                     }
                 },
                 n
@@ -2073,7 +2155,12 @@ namespace Kixha
                     End
                 );
             }
-            if (options == null && !number)
+            if (n.Kind == Op.Stock)
+            {
+                if (StockEditor(n))
+                    return;
+            }
+            else if (options == null && !number)
             {
                 if (n.A != null)
                 {

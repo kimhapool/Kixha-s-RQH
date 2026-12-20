@@ -43,11 +43,17 @@ namespace Kixha
         VarScale,
         Space,
         Measure,
+        Stock,
     }
 
     public sealed class Node
     {
         public Op Kind;
+        public string StockId;
+
+        public static Node Card(string id, int mode = 0) =>
+            new Node(Op.Stock, mode) { StockId = id };
+
         public int Code;
         public float Value,
             X,
@@ -551,7 +557,10 @@ namespace Kixha
                 .Where(n => n.Kind == Op.Hat && n.Code == 0)
                 .SelectMany(n =>
                     n.Body.TakeWhile(b =>
-                        b.Kind == Op.Native || b.Kind == Op.Bundle || b.Kind == Op.Trait
+                        b.Kind == Op.Native
+                        || b.Kind == Op.Bundle
+                        || b.Kind == Op.Trait
+                        || b.Kind == Op.Stock
                     )
                 );
 
@@ -695,6 +704,15 @@ namespace Kixha
                 case Op.Compare:
                     max = Tests.Length;
                     break;
+                case Op.Stock:
+                    max = 3;
+                    Require(
+                        n.Value == 0
+                            && !string.IsNullOrWhiteSpace(n.StockId)
+                            && n.StockId.Length <= 160
+                            && !n.StockId.Any(ch => char.IsControl(ch) || ch == '<' || ch == '>')
+                    );
+                    break;
                 case Op.Space:
                     max = Mechanics.Commands.Length;
                     break;
@@ -769,6 +787,8 @@ namespace Kixha
             w.Write(n.Value);
             w.Write(n.X);
             w.Write(n.Y);
+            if (n.Kind == Op.Stock)
+                w.Write(n.StockId);
             if (n.A != null)
                 WriteOne(w, n.A);
             if (n.B != null)
@@ -818,6 +838,8 @@ namespace Kixha
                 r.ReadSingle(),
                 r.ReadSingle()
             );
+            if (n.Kind == Op.Stock)
+                n.StockId = r.ReadString();
             if (n.WidthArgs > 0)
                 n.A = ReadOne(r, depth + 1, ref count);
             if (n.WidthArgs > 1)
@@ -910,11 +932,17 @@ namespace Kixha
         public Action<int, float> Act,
             Modify;
         public Action<int> Attach;
+        public Action<Node> UseStock;
+        readonly HashSet<Node> activated;
+
+        public bool ActiveStock(Node n) => activated.Contains(n);
+
         readonly HashSet<Node> initial;
 
         public Machine(Flow program, Machine parent = null)
         {
             Program = program;
+            activated = parent?.activated ?? new HashSet<Node>();
             Vars = (float[])program.Defaults.Clone();
             shared = parent?.Vars;
             HasShots = program.Scripts.Any(h =>
@@ -926,6 +954,7 @@ namespace Kixha
                 Modify = parent.Modify;
                 Visit = parent.Visit;
                 Attach = parent.Attach;
+                UseStock = parent.UseStock;
                 Configure = parent.Configure;
                 Array.Copy(parent.Inputs, Inputs, Inputs.Length);
                 counts[6] = counts[5] = parent.Shots++;
@@ -1185,6 +1214,10 @@ namespace Kixha
                         break;
                     case Op.Trail:
                         RefreshTrail?.Invoke();
+                        break;
+                    case Op.Stock:
+                        if (n.Code == 2 || activated.Add(n))
+                            UseStock?.Invoke(n);
                         break;
                     case Op.Call:
                         script.Invoke?.Invoke(n.Code);

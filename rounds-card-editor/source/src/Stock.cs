@@ -101,7 +101,67 @@ namespace Kixha
             }
         }
 
-        static void AttachRuntime(Effects group, Design d, int i)
+        // Resolve only the installed, immutable stock template. No secondary card pick,
+        // slot in currentCards, revival or recursive invocation of a pack edit.
+        void ApplyStockCall(Effects group, Node call)
+        {
+            var item = ui.Library.First(o => o.Id == call.StockId);
+            var source = SourceCard(item.Id);
+            var gun = Part(source, "Gun");
+            bool copiedGun = call.Code == 0 && gun && group.Gun;
+            if (copiedGun)
+            {
+                // ROUNDS mutates stack counters on gun effects. Keep source prefabs pristine.
+                var instance = Instantiate(source.gameObject, root.transform, false);
+                try
+                {
+                    var donor = instance.GetComponent(Ty("Gun"));
+                    AccessTools
+                        .Method(Ty("ApplyCardStats"), "CopyGunStats")
+                        .Invoke(null, new object[] { donor, group.Gun });
+                }
+                finally
+                {
+                    Destroy(instance);
+                }
+            }
+            if (call.Code != 1)
+            {
+                foreach (var pair in item.Values)
+                {
+                    var st = Stat.All[pair.Key];
+                    if (pair.Value == st.Default)
+                        continue;
+                    if (
+                        copiedGun
+                        && st.Group == "Gun"
+                        && st.Key != "ammo"
+                        && st.Key != "ammoReg"
+                        && st.Key != "reloadTime"
+                        && st.Key != "reloadTimeAdd"
+                        && st.Key != "forceSpecificAttackSpeed"
+                    )
+                        continue;
+                    float hp = st.Key == "health" ? AccessStat(group, Flow.Health) : 0;
+                    ModifyRuntime(group, pair.Key, pair.Value);
+                    if (hp > 0)
+                        AccessStat(group, Flow.Health, hp * pair.Value);
+                }
+            }
+            if (call.Code != 2)
+            {
+                foreach (var i in item.Features)
+                {
+                    if (copiedGun && (i == 0 || i == 4 || i == 5 || i == 6 || i == 8 || i == 12))
+                        continue;
+                    AttachRuntime(group, item.Template, i, true);
+                }
+            }
+            if (group.Stats)
+                AccessTools.Method(group.Stats.GetType(), "WasUpdated")?.Invoke(group.Stats, null);
+        }
+
+        static void AttachRuntime(Effects group, Design d, int i, bool original = false)
         {
             var part =
                 Family(i) == "Gun" ? group.Gun
@@ -109,7 +169,9 @@ namespace Kixha
                 : group.Stats;
             if (!part)
                 return;
-            var value = Configured(d, SourceCard(d.Source), i);
+            var value = original
+                ? FeatureValue(SourceCard(d.Source), i)
+                : Configured(d, SourceCard(d.Source), i);
             var key = FeatureKeys[i];
             if (i == 2)
             {
@@ -133,7 +195,22 @@ namespace Kixha
                     from.Length + to.Length
                 );
                 to.CopyTo(joined, 0);
-                from.CopyTo(joined, to.Length);
+                for (int j = 0; j < from.Length; j++)
+                {
+                    var entry = from.GetValue(j);
+                    joined.SetValue(
+                        entry == null
+                            ? null
+                            : typeof(object)
+                                .GetMethod(
+                                    "MemberwiseClone",
+                                    System.Reflection.BindingFlags.Instance
+                                        | System.Reflection.BindingFlags.NonPublic
+                                )
+                                .Invoke(entry, null),
+                        to.Length + j
+                    );
+                }
                 Put(part, key, joined);
             }
             else

@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Kixha
 {
-    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.5.0")]
+    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.6.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         static Plugin self;
@@ -430,8 +430,25 @@ namespace Kixha
                         )
                             values.Add(item.Key, item.Value);
             }
-            var lines = values
-                .Select(pair => Stat.All[pair.Key].Name + " " + Stat.All[pair.Key].Show(pair.Value))
+            var lines = (
+                d.Code?.Scripts.Where(h => h.Kind == Op.Hat)
+                    .SelectMany(h => h.Walk())
+                    .Where(n => n.Kind == Op.Stock)
+                    .Select(n =>
+                        (self.ui.Library.FirstOrDefault(o => o.Id == n.StockId)?.Title ?? n.StockId)
+                        + (
+                            n.Code == 1 ? " · 효과"
+                            : n.Code == 2 ? " · 수치"
+                            : ""
+                        )
+                    )
+                ?? Enumerable.Empty<string>()
+            )
+                .Concat(
+                    values.Select(pair =>
+                        Stat.All[pair.Key].Name + " " + Stat.All[pair.Key].Show(pair.Value)
+                    )
+                )
                 .Concat(
                     d.Code?.Initial()
                         .Where(b => b.Kind == Op.Native || b.Kind == Op.Bundle)
@@ -529,6 +546,12 @@ namespace Kixha
                         "원본 카드 효과를 찾을 수 없습니다   " + d.Title
                     );
             }
+            foreach (var d in next.Cards.Concat(next.Edits).Where(d => d.Code != null))
+            foreach (
+                var n in d.Code.Scripts.SelectMany(h => h.Walk()).Where(b => b.Kind == Op.Stock)
+            )
+                if (!ui.Library.Any(o => o.Id == n.StockId))
+                    throw new InvalidDataException("기본 카드를 찾을 수 없습니다   " + n.StockId);
             var temp = new GameObject("Kixha Card Templates");
             temp.SetActive(false);
             DontDestroyOnLoad(temp);
@@ -755,6 +778,7 @@ namespace Kixha
             }
             var runner = new Machine(d.Code ?? Flow.ConvertLegacy(d.Steps));
             runner.CardId = d.Id;
+            runner.UseStock = n => self.ApplyStockCall(group, n);
             var cursor = new Shot.Cursor(group);
             runner.Measure = cursor.Read;
             runner.Space = cursor.Do;

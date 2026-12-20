@@ -1,6 +1,6 @@
 # ROUNDS Card Editor
 
-Windows mod for **Old ROUNDS** on Steam, tested on build 6707853 with BepInEx 5. Version 0.5.0 adds editable targeting, line-of-sight checks, hit selection and bounce formulas. Custom cards use the same deck and draw rules as stock cards. The new file format removes the separate draw ratio and reads earlier packs.
+Windows mod for **Old ROUNDS** on Steam, tested on build 6707853 with BepInEx 5. Version 0.6.0 adds a searchable palette of all 67 stock cards. Combine them in a single pick, import just their effects or stats, or expand supported formulas into editable blocks. The editor includes adjustable targeting, line-of-sight checks, hit selection and bounce formulas. Custom cards use the same deck and draw rules as stock cards. The new file format removes the separate draw ratio and reads earlier packs.
 
 - [RoundsCardEditor-Windows.zip](./RoundsCardEditor-Windows.zip) contains the plugin, installer, illustrated Korean guide and sample packs.
 - [source/](./source/) contains the matching C# source, build instructions, tests and examples.
@@ -14,6 +14,9 @@ Windows mod for **Old ROUNDS** on Steam, tested on build 6707853 with BepInEx 5.
 4. Open **새 카드 추가 → 실행 테스트 → 새 탄환**. Each shot starts at size 1, grows with distance and stops at 3.25. The counter is shared across shots. Choose **변수 → 변수 만들기 · 관리** to edit initial values and scopes.
 5. To edit a stock card, choose **기존 카드 수정 → 코드 수정**. Use **원본에 적용** to apply your edits to its original slot or **새 카드로 복제** to make a separate copy. Open GROW to change its distance condition or growth formula. In TACTICAL RELOAD you can reorder the block trigger, insert a delay or replace the reload action. Open HOMING to inspect target selection and visibility, RADAR SHOT for block-triggered aiming, or BOUNCY for collision filtering and reflection.
 6. Import [Prism.cardpack](./source/examples/Prism.cardpack) and select **새 카드 추가 → 실행 테스트 → 새 탄환**. Move the target by clicking the grid and toggle the wall. Add editable scripts from **탐색** and **충돌**. The preview is a simplified test scene.
+7. Import [Nova.cardpack](./source/examples/Nova.cardpack). Open **새 카드 추가 → 기본 카드** and search for GROW. Click or drag cards onto the workspace. Nova combines GROW, the effect from HOMING and the stats from FASTBALL. Its size formula caps each shot at twice its initial size. Click a card block to switch modes or choose **블록으로 풀기** to edit its formulas. Engine-specific effects can stay linked to the original. Linked packs require 0.6.0 on all PCs.
+
+![Combining three stock cards in Nova](./source/docs/nova.png)
 
 ![Projectile path and editable reflection math](./source/docs/lab.png)
 

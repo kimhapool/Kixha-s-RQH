@@ -144,6 +144,7 @@ namespace Kixha
                     || n.Kind == Op.Signal
                     || n.Kind == Op.Hat
                     || n.Kind == Op.Trait
+                    || n.Kind == Op.Stock
                     || n.Kind == Op.Native
                 )
                 .ToList();

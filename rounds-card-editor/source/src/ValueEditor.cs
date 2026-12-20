@@ -234,12 +234,16 @@ namespace Kixha
         void TestShot()
         {
             previewAge = 0;
-            previewShot = new Machine(FlowNow, sim);
+            previewShot = new Machine(sim.Program, sim);
             previewShot.Values[100] = 1;
             previewShot.Values[101] = 55;
             previewShot.Values[103] = 20;
             if (spatialPreview)
-                range = new RangeTest(previewShot, Card, Trace) { Aim = aim, Cover = cover };
+                range = new RangeTest(previewShot, previewDesign, Trace)
+                {
+                    Aim = aim,
+                    Cover = cover,
+                };
             foreach (var key in Enumerable.Range(100, Flow.BulletNames.Length))
                 previewShot.ReadStat(key, true);
             previewShot.WriteValue = (k, v) =>
@@ -249,6 +253,16 @@ namespace Kixha
                 if (k >= Flow.Bullet && (!spatialPreview || k < 113))
                     Trace(Flow.BulletNames[k - Flow.Bullet] + "   " + Stat.F(v));
             };
+            foreach (var pair in previewDesign.Values())
+            {
+                var key = Flow.ShotTrait(pair.Key);
+                if (key >= 0)
+                    previewShot.Change(
+                        Stat.All[pair.Key].Multiply ? Op.Scale : Op.Increase,
+                        key,
+                        pair.Value
+                    );
+            }
             previewShot.ApplyDefaults(sim);
             previewShot.Fire(5);
             previewShot.Fire(6);

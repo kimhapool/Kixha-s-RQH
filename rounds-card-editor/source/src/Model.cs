@@ -363,6 +363,96 @@ namespace Kixha
             };
         }
 
+        // Expand the built-in script into an independent workspace. Native component
+        // indices belong to their own template, so keep those in an effect-only call.
+        public Node ExpandCall(Flow flow, Node call, int mode)
+        {
+            var parent = flow.Scripts.FirstOrDefault(h =>
+                h.Kind == Op.Hat && h.Code == 0 && h.Body.Contains(call)
+            );
+            if (parent == null || call.StockId != Id || !flow.Initial().Contains(call))
+                throw new InvalidDataException("획득 이벤트 맨 앞의 기본 카드만 펼칠 수 있습니다.");
+            int at = parent.Body.IndexOf(call);
+            var original = Template.Code;
+            var initial = new HashSet<Node>(original.Initial());
+            var replacements = new List<Node>();
+            var scripts = new List<Node>();
+            foreach (var root in original.Scripts)
+            {
+                if (root.Kind != Op.Hat)
+                    continue;
+                var copy = Node.Make(Op.Hat, root.Code);
+                copy.Value = root.Value;
+                foreach (var n in root.Body)
+                {
+                    if (initial.Contains(n))
+                    {
+                        if (n.Kind == Op.Trait && mode != 1)
+                            replacements.Add(n.Copy());
+                    }
+                    else if (mode != 2)
+                        copy.With(n.Copy());
+                }
+                if (copy.Body.Count > 0)
+                    scripts.Add(copy);
+            }
+            if (mode != 2 && initial.Any(b => b.Kind == Op.Bundle || b.Kind == Op.Native))
+                replacements.Add(Node.Card(Id, 1));
+            if (scripts.Count == 0 && replacements.All(x => x.Kind == Op.Stock))
+                throw new InvalidDataException("이 카드에서 더 펼칠 수 있는 블록이 없습니다.");
+            var vars = scripts
+                .SelectMany(n => n.Walk())
+                .Where(n => Flow.IsVariable(n.Kind))
+                .GroupBy(n => n.Code)
+                .ToList();
+            if (flow.Names.Length + vars.Count() > Flow.MaxVars)
+                throw new InvalidDataException("변수 공간이 부족합니다.");
+            foreach (var group in vars)
+            {
+                int key = group.Key,
+                    index = 1;
+                string name = original.Names[key],
+                    candidate = name;
+                while (flow.Names.Contains(candidate))
+                    candidate = name.Substring(0, Math.Min(11, name.Length)) + " " + (++index);
+                int id = flow.AddVariable(candidate, original.Defaults[key], original.Local[key]);
+                foreach (var node in group)
+                    node.Code = id;
+            }
+            parent.Body.RemoveAt(at);
+            parent.Body.InsertRange(at, replacements);
+            if (parent.Body.Count == 0)
+                flow.Scripts.Remove(parent);
+            float y = flow
+                .Scripts.Select(r =>
+                    r.Y
+                    + r.Walk()
+                        .Where(n => !n.Expr)
+                        .Sum(n =>
+                            n.Kind == Op.If ? 185
+                            : n.Branch ? 106
+                            : 62
+                        )
+                    + 88
+                )
+                .DefaultIfEmpty(48)
+                .Max();
+            foreach (var script in scripts)
+            {
+                flow.Scripts.Add(script.At(44, y));
+                y +=
+                    script
+                        .Walk()
+                        .Where(n => !n.Expr)
+                        .Sum(n =>
+                            n.Kind == Op.If ? 185
+                            : n.Branch ? 106
+                            : 62
+                        ) + 88;
+            }
+            return scripts.FirstOrDefault() ?? replacements.FirstOrDefault();
+        }
+
         public Design Materialize(Design edit)
         {
             if (edit?.Code != null)
@@ -638,7 +728,13 @@ namespace Kixha
             using (var m = new MemoryStream())
             using (var w = new BinaryWriter(m, Utf))
             {
-                w.Write(0x05454352);
+                bool functions = Cards
+                    .Concat(Edits)
+                    .Any(d =>
+                        d.Code != null
+                        && d.Code.Scripts.Any(h => h.Walk().Any(n => n.Kind == Op.Stock))
+                    );
+                w.Write(functions ? 0x06454352 : 0x05454352);
                 w.Write(Title);
                 foreach (var list in new[] { Cards, Edits })
                 {
@@ -688,6 +784,7 @@ namespace Kixha
                         || magic == 0x03454352
                         || magic == 0x04454352
                         || magic == 0x05454352
+                        || magic == 0x06454352
                 );
                 var p = new Pack { Title = r.ReadString() };
                 if (magic < 0x05454352)
