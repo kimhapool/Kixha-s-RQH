@@ -39,6 +39,11 @@ class Tests
             Environment.ExitCode = 1;
             return;
         }
+        if (args.Length > 0 && args[0] == "--bloom")
+        {
+            Pack.Save(Path.Combine(examples, "Bloom.cardpack"), Blocks.Bloom().EditorBytes());
+            return;
+        }
         if (args.Length > 0 && args[0] == "--pulse")
         {
             Pack.Save(Path.Combine(examples, "Pulse.cardpack"), Blocks.Pulse().EditorBytes());

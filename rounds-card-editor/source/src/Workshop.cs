@@ -19,6 +19,7 @@ namespace Kixha
             "감지",
             "연산",
             "변수",
+            "값",
         };
         static readonly Color[] paint =
         {
@@ -29,6 +30,7 @@ namespace Kixha
             C(0x66D8FE),
             C(0x96D975),
             C(0xD4A1FF),
+            C(0x77E1D9),
         };
         static readonly Rect board = new Rect(318, 161, 853, 668);
         readonly List<Zone> zones = new List<Zone>(),
@@ -74,16 +76,11 @@ namespace Kixha
 
         public void TickPreview(float seconds)
         {
-            if (
-                Page == 1
-                && side == 1
-                && popup == 0
-                && dragging == null
-                && !paused
-                && sim != null
-                && sim.Running > 0
-            )
+            if (Page == 1 && side == 1 && popup == 0 && dragging == null && !paused && sim != null)
+            {
                 sim.Tick(seconds);
+                StepPreview(seconds);
+            }
         }
 
         Node touched;
@@ -112,6 +109,9 @@ namespace Kixha
             moving = false;
             search = "";
             viewing = null;
+            previewShot = null;
+            picking = false;
+            folded.Clear();
             report.Clear();
             lit.Clear();
             popup = 0;
@@ -225,6 +225,20 @@ namespace Kixha
             if (viewing != Card)
             {
                 viewing = Card;
+                if (Origin != null)
+                {
+                    foreach (
+                        var mod in flow
+                            .Scripts.SelectMany(n => n.Walk())
+                            .Where(n =>
+                                n.Kind == Op.Module
+                                && n.Body.Count > 0
+                                && n.Body.All(child => child.Kind != Op.Signal)
+                                && n.Body.Count >= 6
+                            )
+                    )
+                        folded.Add(mod);
+                }
                 if (zoom == 1)
                 {
                     var extent = flow
@@ -241,7 +255,7 @@ namespace Kixha
                         )
                         .DefaultIfEmpty(0)
                         .Max();
-                    zoom = Mathf.Clamp((board.height - 30) / Math.Max(1, extent), .69f, 1f);
+                    zoom = Mathf.Clamp((board.height - 30) / Math.Max(1, extent), .76f, 1f);
                 }
             }
             if (stockEditing != null)
@@ -406,12 +420,14 @@ namespace Kixha
             {
                 paused = false;
                 sim = new Machine(FlowNow);
+                previewShot = null;
                 sim.Inputs[1] = 40;
                 sim.Inputs[3] = 1;
                 sim.Inputs[6] = 8;
                 report.Clear();
                 lit.Clear();
                 sim.Visit = n => lit[n] = Time.realtimeSinceStartup;
+                sim.WriteValue = (id, v) => Trace(Flow.TargetName(id) + "  " + Stat.F(v));
                 sim.Modify = (id, v) => Trace(Stat.All[id].Name + "  " + Stat.All[id].Show(v));
                 sim.Attach = id => Trace(Flow.NativeNames[id]);
                 sim.Act = (id, v) =>
@@ -443,47 +459,7 @@ namespace Kixha
                 muted,
                 true
             );
-            for (int i = 0; i < 6; i++)
-                if (
-                    B(
-                        R(1204 + i % 2 * 141, 371 + i / 2 * 45, 134, 38),
-                        Step.Events[i],
-                        touched != null
-                        && touched.Code == i
-                        && Time.realtimeSinceStartup - flash < .42f
-                            ? gold
-                            : soft,
-                        15
-                    )
-                )
-                {
-                    lit.Clear();
-                    Trace("▶  " + Step.Events[i]);
-                    flash = Time.realtimeSinceStartup;
-                    touched = Node.Make(Op.Hat, i);
-                    sim.Fire(i);
-                }
-            T(R(1203, 511, 55, 36), "변수", 15, muted, true);
-            if (sim.Running > 0)
-            {
-                T(
-                    R(1261, 511, 109, 36),
-                    "실행 중 " + sim.Running + "개",
-                    14,
-                    paused ? gold : mint,
-                    true,
-                    Mid
-                );
-                if (
-                    B(R(1370, 512, 108, 33), paused ? "계속" : "일시정지", paused ? mint : soft, 14)
-                )
-                    paused = !paused;
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                T(R(1203, 546 + i * 28, 177, 27), FlowNow.Names[i], 15, purple, true);
-                T(R(1380, 546 + i * 28, 95, 27), Stat.F(sim.Vars[i]), 16, white, true, End);
-            }
+            Monitor();
             Box(R(1204, 667, 274, 1), line);
             for (int i = 0; i < report.Count; i++)
                 T(R(1204, 679 + i * 26, 275, 26), report[i], 14, i == 0 ? mint : muted, i == 0);
@@ -498,6 +474,18 @@ namespace Kixha
 
         int Category(Node n)
         {
+            if (Flow.IsValue(n.Kind) || n.Kind == Op.Property)
+                return 7;
+            if (Flow.IsVariable(n.Kind))
+                return 6;
+            if (n.Kind == Op.Signal)
+                return 0;
+            if (n.Kind == Op.Module)
+                return 3;
+            if (n.Kind == Op.Bundle)
+                return 1;
+            if (n.Kind == Op.Call || n.Kind == Op.Trail)
+                return 2;
             switch (n.Kind)
             {
                 case Op.Hat:
@@ -527,6 +515,16 @@ namespace Kixha
         string Name(Node n)
         {
             int c = n.Code;
+            if (Flow.IsValue(n.Kind))
+                return ValueName(n);
+            if (Flow.Graph(n.Kind))
+                return GraphName(n);
+            if (n.Kind == Op.Trail)
+                return "피해량으로 궤적 갱신";
+            if (n.Kind == Op.VarReset)
+                return FlowNow.Names[c] + " 초기화";
+            if (n.Kind == Op.VarScale)
+                return FlowNow.Names[c] + " 곱하기";
             switch (n.Kind)
             {
                 case Op.Hat:
@@ -570,16 +568,56 @@ namespace Kixha
 
         IEnumerable<Node> PaletteItems()
         {
-            if (category == 1 && sub == 0 && Card.Source != "")
+            if (category == 7)
             {
-                var source = Library.Find(o => o.Id == Card.Source);
-                if (source != null)
-                    foreach (int key in source.Features)
+                foreach (var k in values)
+                {
+                    var n = Node.Make(k, valueTarget);
+                    if (n.A != null)
+                        n.A = Node.N(
+                            k == Op.Set && valueTarget < Stat.All.Length
+                                ? Stat.All[valueTarget].Default
+                                : 1
+                        );
+                    yield return n;
+                }
+                yield return Node.Make(Op.Trail);
+                yield break;
+            }
+            if (category == 6)
+            {
+                variableIndex = Mathf.Clamp(variableIndex, 0, FlowNow.Names.Length - 1);
+                foreach (
+                    int j in Enumerable
+                        .Range(0, FlowNow.Names.Length)
+                        .OrderBy(i => i == variableIndex ? 0 : 1)
+                )
+                foreach (var k in new[] { Op.Read, Op.Assign, Op.Add, Op.VarScale, Op.VarReset })
+                    yield return Node.Make(k, j);
+                yield break;
+            }
+            if (category == 1 && sub == 4)
+            {
+                var source = Origin;
+                if (source == null)
+                    yield break;
+                foreach (int key in source.Features)
+                {
+                    if (!source.Recipes.TryGetValue(key, out var recipe))
+                    {
                         yield return Node.Make(Op.Native, key);
+                        continue;
+                    }
+                    if (recipe.Kind == Op.Hat)
+                        continue;
+                    foreach (var item in recipe.Walk().Where(x => Flow.Graph(x.Kind)))
+                        yield return item.Copy();
+                }
+                yield break;
             }
             int total = new[]
             {
-                6,
+                Flow.Events.Length,
                 Stat.All.Length,
                 Flow.Actions.Length,
                 5,
@@ -636,7 +674,7 @@ namespace Kixha
         void Palette()
         {
             Round(R(23, 161, 280, 668), panel, 16);
-            for (int j = 0; j < 7; j++)
+            for (int j = 0; j < cats.Length; j++)
             {
                 var r = R(36 + j % 4 * 64, 175 + j / 4 * 40, 60, 35);
                 if (B(r, cats[j], category == j ? paint[j] : soft, 14))
@@ -649,12 +687,6 @@ namespace Kixha
                 if (j != category)
                     Round(R(r.center.x - 9, r.yMax - 3, 18, 3), paint[j], 1);
             }
-            if (category == 6 && B(R(228, 215, 60, 35), "이름", purple, 14))
-            {
-                varNames = (string[])FlowNow.Names.Clone();
-                editTarget = null;
-                popup = 6;
-            }
             string q = Field(R(36, 264, 253, 38), search, 25, "find", 15);
             if (search == "" && GUI.GetNameOfFocusedControl() != "find")
                 T(R(47, 264, 215, 38), cats[category] + " 블록 검색", 14, muted);
@@ -664,13 +696,28 @@ namespace Kixha
                 scroll.y = 0;
             }
             int top = 316;
+            if (category == 7)
+            {
+                if (B(R(36, 312, 249, 39), Flow.TargetName(valueTarget) + "   ▾", paint[7], 15))
+                    BeginPicker(null);
+                top = 361;
+            }
+            if (category == 6)
+            {
+                if (B(R(36, 312, 249, 39), "+  변수 만들기  ·  관리", purple, 15))
+                    BeginVariables();
+                top = 360;
+            }
             if (category == 1)
             {
-                for (int j = 0; j < 4; j++)
+                int groups = Origin == null ? 4 : 5;
+                if (sub >= groups)
+                    sub = 0;
+                for (int j = 0; j < groups; j++)
                     if (
                         B(
-                            R(36 + j * 64, 314, 60, 33),
-                            new[] { "전체", "무기", "캐릭터", "방어" }[j],
+                            R(36 + j * (256 / groups), 314, 256 / groups - 4, 33),
+                            new[] { "전체", "무기", "캐릭터", "방어", "고유" }[j],
                             sub == j ? blue : soft,
                             14
                         )
@@ -736,7 +783,11 @@ namespace Kixha
                     name = "(   )     " + name + "     (   )";
                 if (n.Kind == Op.Num)
                     name = "숫자    ( 1 )";
-                T(R(14, y, 206, 42), name, 16, bg, true, Mid);
+                if (Flow.IsValue(n.Kind))
+                    name =
+                        valueTitles[(int)n.Kind - (int)Op.Set]
+                        + (n.A != null ? "   ( " + Stat.F(n.A.Value) + " )" : "");
+                T(R(10, y, 214, 42), name, name.Length > 14 ? 13 : 16, bg, true, Mid);
                 var hit = R(view.x + 4, view.y + y - scroll.y, 225, 42);
                 if (hit.center.y >= view.y - 20 && hit.center.y <= view.yMax + 20)
                     zones.Add(
@@ -889,7 +940,9 @@ namespace Kixha
             var color = paint[Category(n)];
             var darker = Color.Lerp(color, bg, .28f);
             string name = Name(n);
-            bool every = top && n.Code != 0;
+            if (n.Kind == Op.Bundle || n.Kind == Op.Module && n.Body.Count > 0)
+                name = (folded.Contains(n) ? "▶  " : "▼  ") + name;
+            bool every = top && n.Code != 0 && n.Value != 1;
             string val =
                 n.Kind == Op.Trait ? Stat.All[n.Code].Show(n.Value)
                 : every ? n.Value + "회마다"
@@ -980,7 +1033,11 @@ namespace Kixha
                     );
             }
             float bottom = y + h;
-            if (n.Branch || top)
+            if (
+                (n.Branch || top)
+                && !folded.Contains(n)
+                && !(n.Kind == Op.Module && n.Body.Count == 0)
+            )
             {
                 int reps = n.Kind == Op.If ? 2 : 1;
                 for (int branch = 0; branch < reps; branch++)
@@ -1209,7 +1266,13 @@ namespace Kixha
                 if (area != null)
                 {
                     float gap = area.Area.yMax + 68 * zoom - board.yMax;
-                    if (gap > 0)
+                    if (
+                        area.N.Kind == Op.Module
+                        || area.N.Kind == Op.Signal
+                        || area.N.Kind == Op.Hat
+                    )
+                        pan.y += board.y + 42 - area.Area.y;
+                    else if (gap > 0)
                         pan.y -= gap;
                     else if (area.Area.y < board.y)
                         pan.y += board.y - area.Area.y + 25;
@@ -1320,8 +1383,14 @@ namespace Kixha
                     if (z1.Palette)
                         Quick(z1.N);
                     else if (
+                        (z1.N.Kind == Op.Module || z1.N.Kind == Op.Bundle)
+                        && z1.Area.height > 32 * zoom
+                    )
+                        EditSelected();
+                    else if (
                         z1.N.Kind == Op.Num
                         || z1.N.Kind == Op.Wait && z1.N.A.Kind == Op.Num
+                        || z1.N.Kind == Op.Property && z1.N.A.Kind == Op.Num
                         || z1.N.Kind == Op.Trait
                         || z1.N.Kind == Op.Hat
                         || z1.N.Kind == Op.Read
@@ -1370,11 +1439,11 @@ namespace Kixha
                 Offset = src.Palette ? new Vector2(42, 19) * zoom : start - src.Origin,
             };
             dragging.Chain =
-                src.List == null || single
+                src.List == null || single || Flow.Graph(n.Kind)
                     ? new List<Node> { n }
                     : src.List.Skip(src.Index).ToList();
             if (!src.Palette)
-                RemoveZone(src, !single);
+                RemoveZone(src, !single && !Flow.Graph(n.Kind));
             selected = null;
         }
 
@@ -1403,7 +1472,13 @@ namespace Kixha
             {
                 if (pick.Input)
                 {
-                    if (pick.N.Kind != Op.Num && pick.N.Kind != Op.Sensor && pick.N.Kind != Op.Read)
+                    if (
+                        pick.N.Kind != Op.Num
+                        && pick.N.Kind != Op.Sensor
+                        && pick.N.Kind != Op.Read
+                        && pick.N.Kind != Op.Current
+                        && pick.N.Kind != Op.Base
+                    )
                         FlowNow.Scripts.Add(
                             pick.N.At(
                                 (point.x - board.x - pan.x) / zoom,
@@ -1456,6 +1531,7 @@ namespace Kixha
             try
             {
                 flow.Validate();
+                Origin?.ValidateGraph(flow);
             }
             catch (Exception e)
             {
@@ -1496,6 +1572,29 @@ namespace Kixha
                         ReplaceArg(dest, n);
                         return;
                     }
+                    if (
+                        Flow.Graph(n.Kind)
+                        && n.Kind != Op.Bundle
+                        && Origin != null
+                        && Origin.Owners.TryGetValue(n.Code, out var owner)
+                    )
+                    {
+                        var target = FlowNow
+                            .Scripts.Where(root => root.Kind == Op.Hat)
+                            .SelectMany(root => root.Walk())
+                            .FirstOrDefault(parent =>
+                                owner < 0
+                                    ? parent.Kind == Op.Bundle && parent.Code == -owner - 1
+                                    : (parent.Kind == Op.Module || parent.Kind == Op.Signal)
+                                        && parent.Code == owner
+                            );
+                        if (target != null)
+                        {
+                            folded.Remove(target);
+                            AppendAction(target.Body, n);
+                            return;
+                        }
+                    }
                     if (n.Expr || n.Root)
                     {
                         float x = 45,
@@ -1516,7 +1615,8 @@ namespace Kixha
                     }
                     else
                     {
-                        bool trait = n.Kind == Op.Trait || n.Kind == Op.Native;
+                        bool trait =
+                            n.Kind == Op.Trait || n.Kind == Op.Native || n.Kind == Op.Bundle;
                         if (selected != null && selected.Branch)
                         {
                             AppendAction(selected.Body, n);
@@ -1533,7 +1633,12 @@ namespace Kixha
                                 : FlowNow.Scripts.LastOrDefault(b => b.Kind == Op.Hat);
                         if (hat == null)
                         {
-                            hat = Node.Make(Op.Hat, trait || n.Kind == Op.Forever ? 0 : 1)
+                            hat = Node.Make(
+                                    Op.Hat,
+                                    Flow.IsValue(n.Kind) && n.Code >= Flow.Bullet ? 6
+                                        : trait || n.Kind == Op.Forever ? 0
+                                        : 1
+                                )
                                 .At(
                                     52 - pan.x / zoom,
                                     70 + FlowNow.Scripts.Count * 126 - pan.y / zoom
@@ -1589,7 +1694,7 @@ namespace Kixha
         }
 
         bool editingDelay;
-        string[] varNames;
+
         Node editTarget,
             draft;
         string valueText = "";
@@ -1598,6 +1703,21 @@ namespace Kixha
         {
             if (selected == null)
                 return;
+            picking = false;
+            if (Flow.IsValue(selected.Kind))
+            {
+                BeginPicker(selected);
+                return;
+            }
+            if (selected.Kind == Op.Bundle || selected.Kind == Op.Module)
+            {
+                if (!folded.Add(selected))
+                    folded.Remove(selected);
+                return;
+            }
+            if (selected.Kind == Op.Property && selected.A.Kind == Op.Num)
+                selected = selected.A;
+            bindingScroll = Vector2.zero;
             if (selected.Kind == Op.Wait && selected.A.Kind == Op.Num)
                 selected = selected.A;
             editingDelay = selected.Kind == Op.Num && SelectedZone()?.Parent?.Kind == Op.Wait;
@@ -1612,10 +1732,15 @@ namespace Kixha
         void EditBlock()
         {
             Stroke(R(403, 161, 714, 578), line, panel, 23);
+            if (picking)
+            {
+                TargetPicker();
+                return;
+            }
             var n = editTarget == null ? null : draft;
             T(
                 R(439, 183, 507, 53),
-                n == null ? "변수 이름"
+                n == null ? "사용자 변수"
                     : editingDelay ? "몇 초 기다리기"
                     : Name(n),
                 25,
@@ -1631,22 +1756,7 @@ namespace Kixha
             }
             if (n == null)
             {
-                for (int i = 0; i < 4; i++)
-                {
-                    T(R(447, 274 + i * 74, 156, 53), "변수  " + (i + 1), 16, purple, true);
-                    varNames[i] = Field(R(607, 274 + i * 74, 448, 53), varNames[i], 10, "vn" + i);
-                }
-                if (B(R(444, 636, 633, 55), "완료", mint))
-                {
-                    var next = varNames.Select(name => name.Trim()).ToArray();
-                    if (next.Any(string.IsNullOrWhiteSpace) || next.Distinct().Count() != 4)
-                    {
-                        Msg("서로 다른 변수 이름 4개를 입력하세요.");
-                        return;
-                    }
-                    Mutate(() => FlowNow.Names = next, selected);
-                    popup = 0;
-                }
+                VariableManager();
                 return;
             }
             string[] options = null;
@@ -1670,6 +1780,8 @@ namespace Kixha
                 case Op.Effect:
                     options = Flow.Actions;
                     break;
+                case Op.VarScale:
+                case Op.VarReset:
                 case Op.Assign:
                 case Op.Add:
                 case Op.Read:
@@ -1677,7 +1789,25 @@ namespace Kixha
                     break;
             }
             bool number = n.Kind == Op.Trait || n.Kind == Op.Num || n.Kind == Op.Hat && n.Code > 0;
-            if (options != null)
+            if (options == FlowNow.Names)
+            {
+                bindingScroll = GUI.BeginScrollView(
+                    R(440, 265, 645, 326),
+                    bindingScroll,
+                    R(0, 0, 619, Math.Max(325, (options.Length + 1) / 2 * 51))
+                );
+                for (int j = 0; j < options.Length; j++)
+                    if (
+                        B(
+                            R(j % 2 * 307, j / 2 * 51, 300, 45),
+                            options[j],
+                            n.Code == j ? purple : soft
+                        )
+                    )
+                        n.Code = j;
+                GUI.EndScrollView();
+            }
+            else if (options != null)
             {
                 int cols = options.Length > 6 ? 3 : 2;
                 float w = 638f / cols;

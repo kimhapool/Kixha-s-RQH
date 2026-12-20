@@ -657,6 +657,7 @@ namespace Kixha
             if (path == null)
                 return;
             var pack = Pack.Load(path);
+            Plugin.UpgradeSources(pack, Library);
             Action load = () =>
             {
                 Apply(pack.Copy());

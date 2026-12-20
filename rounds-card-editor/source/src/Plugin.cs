@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Kixha
 {
-    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.3.1")]
+    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.4.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         static Plugin self;
@@ -113,6 +113,8 @@ namespace Kixha
                 Hook("CardInfo", "Awake", nameof(LocalFont));
                 Hook("ApplyCardStats", "ApplyStats", nameof(Obtained));
                 PatchSignedStats();
+                Hook("Gun", "BulletInit", nameof(ProjectileCreated));
+                Hook("ProjectileHit", "RPCA_DoHit", nameof(ProjectileImpact), true);
                 Hook("Player", "FullReset", nameof(ResetPlayer), true);
                 Hook(
                     "Block",
@@ -247,6 +249,7 @@ namespace Kixha
                     stock = cards;
                     sceneId = scene.GetInstanceID();
                     ReadLibrary();
+                    UpgradeSources(ui.Data, ui.Library);
                     Install(active, false);
                 }
                 if (!menu)
@@ -325,11 +328,12 @@ namespace Kixha
                 item.Rarity = Convert.ToInt32(Get(card, "rarity"));
                 CollectFeatures(card, item);
                 item.Capture();
+                ExpandStock(card, item);
                 ui.Library.Add(item);
             }
             try
             {
-                string file = Path.Combine(Paths.ConfigPath, "Kixha.Stock.0.3.1.cardpack");
+                string file = Path.Combine(Paths.ConfigPath, "Kixha.Stock.0.4.0.cardpack");
                 if (!File.Exists(file))
                     File.WriteAllBytes(
                         file,
@@ -436,7 +440,7 @@ namespace Kixha
                 .Select(pair => Stat.All[pair.Key].Name + " " + Stat.All[pair.Key].Show(pair.Value))
                 .Concat(
                     d.Code?.Initial()
-                        .Where(b => b.Kind == Op.Native)
+                        .Where(b => b.Kind == Op.Native || b.Kind == Op.Bundle)
                         .Select(b => Flow.NativeNames[b.Code])
                         ?? Enumerable.Empty<string>()
                 )
@@ -494,6 +498,7 @@ namespace Kixha
 
         void Install(Pack next, bool persist)
         {
+            UpgradeSources(next, ui.Library);
             var bytes = next.EditorBytes();
             if (!choice || stock == null)
                 throw new InvalidOperationException("카드 목록을 준비 중입니다.");
@@ -536,6 +541,7 @@ namespace Kixha
             var art = new Gallery();
             var map = new Dictionary<string, string>();
             var newCards = new List<Component>();
+            var previousBuilt = built;
             var cache =
                 Get(Get(Ty("Photon.Pun.PhotonNetwork"), "PrefabPool"), "ResourceCache")
                 as IDictionary;
@@ -543,6 +549,14 @@ namespace Kixha
             {
                 if (cache == null && next.Cards.Count != 0)
                     throw new InvalidOperationException("Photon 기본 프리팹 풀이 필요합니다.");
+                built = next
+                    .Cards.Concat(next.Edits)
+                    .Where(x => x.Source != "")
+                    .ToDictionary(
+                        x => x.Id,
+                        x =>
+                            CompileStock(x, ui.Library.First(o => o.Id == x.Source), temp.transform)
+                    );
                 foreach (var c in next.Cards)
                     newCards.Add(Build(c, temp, art, map));
                 var all = Array.CreateInstance(Ty("CardInfo"), stock.Length + newCards.Count);
@@ -589,6 +603,7 @@ namespace Kixha
             }
             catch
             {
+                built = previousBuilt;
                 Destroy(temp);
                 art.Clear();
                 throw;
@@ -780,13 +795,28 @@ namespace Kixha
                         self.targets[part.GetInstanceID()] = group;
             }
             var runner = new Machine(d.Code ?? Flow.ConvertLegacy(d.Steps));
+            runner.CardId = d.Id;
             runner.Act = (id, value) => ApplyAction(group, runner, id, value);
             runner.Modify = (key, v) => ModifyRuntime(group, key, v);
+            runner.ReadValue = key => key < Flow.Bullet ? AccessStat(group, key) : 0;
+            runner.WriteValue = (key, v) =>
+            {
+                if (key < Flow.Bullet)
+                    AccessStat(group, key, v);
+            };
+            foreach (
+                var id0 in runner
+                    .Program.Scripts.SelectMany(h => h.Walk())
+                    .Where(n => Flow.IsValue(n.Kind) && n.Code < Flow.Bullet)
+                    .Select(n => n.Code)
+                    .Distinct()
+            )
+                runner.ReadStat(id0, true);
             var attached = new HashSet<int>();
             runner.Attach = key =>
             {
                 if (attached.Add(key))
-                    AttachRuntime(group, d.Source, key);
+                    AttachRuntime(group, d, key);
             };
             group.Rules.Add(runner);
             if (!group.Busy)
@@ -935,6 +965,7 @@ namespace Kixha
                 a[6] = v.x;
                 a[7] = v.y;
             }
+            a[15] = Convert.ToSingle(Get(group.Stats, "sinceDealtDamage") ?? 100f);
             a[10] = Get(group.Data, "isGrounded") is bool grounded && grounded ? 1 : 0;
         }
 

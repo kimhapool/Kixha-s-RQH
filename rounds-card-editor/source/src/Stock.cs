@@ -58,7 +58,9 @@ namespace Kixha
             var original = self.ui.Library.First(o => o.Id == d.Source);
             var source = SourceCard(d.Source);
             var enabled = new HashSet<int>(
-                d.Code.Initial().Where(n => n.Kind == Op.Native).Select(n => n.Code)
+                d.Code.Initial()
+                    .Where(n => n.Kind == Op.Native || n.Kind == Op.Bundle)
+                    .Select(n => n.Code)
             );
             foreach (var p in original.Values)
             {
@@ -72,7 +74,7 @@ namespace Kixha
             foreach (int i in original.Features)
             {
                 var part = Part(target, Family(i)) ?? target.gameObject.AddComponent(Ty(Family(i)));
-                var v = FeatureValue(source, i);
+                var v = Configured(d, source, i);
                 bool use = enabled.Contains(i);
                 if (v is Array array)
                     v = use
@@ -99,7 +101,7 @@ namespace Kixha
             }
         }
 
-        static void AttachRuntime(Effects group, string source, int i)
+        static void AttachRuntime(Effects group, Design d, int i)
         {
             var part =
                 Family(i) == "Gun" ? group.Gun
@@ -107,7 +109,7 @@ namespace Kixha
                 : group.Stats;
             if (!part)
                 return;
-            var value = FeatureValue(SourceCard(source), i);
+            var value = Configured(d, SourceCard(d.Source), i);
             var key = FeatureKeys[i];
             if (i == 2)
             {
@@ -144,8 +146,20 @@ namespace Kixha
                 ? Math.Max(.001f, Math.Abs(value))
                 : value;
 
-        static void ModifyRuntime(Effects g, int id, float amount)
+        static void ModifyRuntime(Effects g, int id, float amount) =>
+            AccessStat(g, id, amount, false);
+
+        static float AccessStat(Effects g, int id, float? change = null, bool absolute = true)
         {
+            if (id == Flow.Health)
+            {
+                if (!g.Data)
+                    return 0;
+                if (change.HasValue)
+                    Put(g.Data, "health", Mathf.Clamp(change.Value, .001f, 100000));
+                return Convert.ToSingle(Get(g.Data, "health"));
+            }
+            float amount = change ?? 0;
             var st = Stat.All[id];
             var target =
                 st.Group == "Gun" ? g.Gun
@@ -193,13 +207,16 @@ namespace Kixha
                     break;
             }
             if (!target)
-                return;
+                return 0;
             var current = Get(target, k);
             if (current == null)
-                return;
+                return 0;
             float value = Convert.ToSingle(current);
+            if (!change.HasValue)
+                return value;
             value =
-                st.Multiply ? value * amount
+                absolute ? amount
+                : st.Multiply ? value * amount
                 : k == "destroyBulletAfter" || k == "defaultCooldown" ? amount
                 : value + amount;
             float top =
@@ -213,6 +230,7 @@ namespace Kixha
                 Put(target, k, value);
             if (k == "maxHealth" || k == "sizeMultiplier")
                 AccessTools.Method(g.Stats.GetType(), "ConfigureMassAndSize").Invoke(g.Stats, null);
+            return value;
         }
 
         void PatchSignedStats()

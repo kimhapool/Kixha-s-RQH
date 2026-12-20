@@ -5,6 +5,159 @@ using Kixha;
 
 internal static class Blocks
 {
+    public static Pack Bloom()
+    {
+        var f = new Flow
+        {
+            Names = new[] { "발사 수", "시작 크기", "성장 속도", "현재 크기" },
+            Defaults = new[] { 0f, 1, .075f, 1 },
+            Local = new[] { false, true, true, true },
+        };
+        var distance = new Node(Op.Math, 5, 0, new Node(Op.Sensor, 11), Node.N(30));
+        var size = new Node(
+            Op.Math,
+            0,
+            0,
+            new Node(Op.Read, 1),
+            new Node(Op.Math, 2, 0, distance, new Node(Op.Read, 2))
+        );
+        f.Scripts.Add(
+            Node.Make(Op.Hat, 6)
+                .At(44, 42)
+                .With(
+                    new Node(Op.Add, 0, 0, Node.N(1)),
+                    new Node(Op.Set, 100, 0, new Node(Op.Read, 1))
+                )
+        );
+        f.Scripts.Add(
+            Node.Make(Op.Hat, 7)
+                .At(44, 258)
+                .With(
+                    new Node(Op.Assign, 3, 0, size),
+                    new Node(Op.Set, 100, 0, new Node(Op.Read, 3))
+                )
+        );
+        return new Pack
+        {
+            Title = "한 발씩 자라는 탄환",
+            Custom = 55,
+            Cards =
+            {
+                new Design
+                {
+                    Id = "5352d9771346422296865d46a8c0f7ee",
+                    Title = "개화",
+                    Text = "이동한 거리에 따라 탄환이 최대 3.25배까지 커집니다.",
+                    Art = 3,
+                    Rarity = 1,
+                    Code = f,
+                },
+            },
+        };
+    }
+
+    static void CheckShots()
+    {
+        void Assert(bool ok)
+        {
+            if (!ok)
+                throw new Exception("Shot and variable test failed");
+        }
+        var pack = Bloom();
+        var f = pack.Cards[0].Code;
+        int added = f.AddVariable("내 변수", -2, true);
+        f.Scripts[0].With(new Node(Op.VarScale, added, 0, Node.N(3)), new Node(Op.VarReset, added));
+        Assert(!f.RemoveVariable(added));
+        var unused = f.AddVariable("삭제", 4);
+        Assert(f.RemoveVariable(unused));
+        var bytes = pack.EditorBytes();
+        Assert(bytes[3] == 4);
+        var re = Pack.Decode(bytes);
+        Assert(re.EditorBytes().SequenceEqual(bytes));
+        f = re.Cards[0].Code;
+        var parent = new Machine(f);
+        var a = new Machine(f, parent);
+        a.Fire(6);
+        a.Inputs[11] = 20;
+        a.Fire(7);
+        a.Fire(7);
+        Assert(a.ReadStat(100) == 2.5f && a.ReadVar(added) == -2 && parent.Vars[0] == 1);
+        var b = new Machine(f, parent);
+        b.Fire(6);
+        Assert(
+            b.ReadStat(100) == 1 && b.ReadVar(3) == 1 && b.ReadVar(0) == 2 && a.ReadVar(3) == 2.5f
+        );
+        b.Inputs[11] = 55;
+        b.Fire(7);
+        Assert(b.ReadStat(100) == 3.25f && a.ReadStat(100) == 2.5f);
+        foreach (
+            int key in Enumerable
+                .Range(0, Stat.All.Length)
+                .Concat(Enumerable.Range(100, Flow.BulletNames.Length))
+        )
+        {
+            var initial = b.ReadStat(key, true);
+            b.Change(Op.Set, key, 3);
+            b.Change(Op.Set, key, 3);
+            b.Change(Op.Increase, key, -2);
+            b.Change(Op.Scale, key, -2);
+            Assert(b.ReadStat(key) == -2);
+            b.Change(Op.Reset, key, 0);
+            Assert(b.ReadStat(key) == initial);
+        }
+        var old = new Flow { Scripts = { Node.Make(Op.Hat, 5).With(new Node(Op.Trait, 11, 2)) } };
+        var p = new Machine(old);
+        Assert(p.HasShots);
+        p.Fire(5);
+        for (int i = 0; i < 5; i++)
+        {
+            var bullet = new Machine(old, p);
+            bullet.Fire(5);
+            Assert(bullet.ReadStat(100) == 3);
+        }
+        var growth = new Flow();
+        growth.Scripts.Add(Flow.Growth(growth));
+        growth.Validate();
+        var owner = new Machine(growth);
+        owner.Change(Op.Set, 100, 4);
+        var m = new Machine(growth, owner);
+        m.ApplyDefaults(owner);
+        Assert(m.ReadStat(100) == 4);
+        m.Values[101] = 50;
+        m.Inputs[11] = 10;
+        m.Inputs[12] = 1;
+        m.Inputs[13] = .1f;
+        m.Fire(7);
+        Assert(m.ReadStat(101) == 70);
+        m.Inputs[11] = 41;
+        m.Fire(7);
+        Assert(m.ReadStat(101) == 70);
+        var buff = new Flow();
+        buff.Scripts.Add(Flow.ConditionalBoost(buff, "Brawler"));
+        buff.Validate();
+        var actor = new Machine(buff);
+        actor.Values[16] = 100;
+        actor.Fire(0);
+        actor.Tick(.1f);
+        actor.Tick(.1f);
+        Assert(actor.ReadStat(16) == 300);
+        actor.Inputs[15] = 4;
+        actor.Tick(.1f);
+        Assert(actor.ReadStat(16) == 100);
+        var chain = new Flow();
+        int hits = 0;
+        var signal = Node.Make(Op.Signal, 1)
+            .With(new Node(Op.Wait, 0, 0, Node.N(.1f)), Node.Make(Op.Call, 2));
+        var runner = new Machine(chain);
+        runner.Signal(signal, i => hits += i);
+        Assert(hits == 0);
+        runner.Tick(.2f);
+        Assert(hits == 2);
+        Console.WriteLine(
+            "PASS: v4 pack, concurrent shots, legacy size isolation, 71 targets, custom variables, timed buffs and delayed routes"
+        );
+    }
+
     public static void Run(string oldFile)
     {
         void Check(bool b)
@@ -13,6 +166,7 @@ internal static class Blocks
                 throw new Exception("Flow mismatch");
         }
         CheckForever();
+        CheckShots();
         var f = Flow.Combo();
         f.Validate();
         var vm = new Machine(f);

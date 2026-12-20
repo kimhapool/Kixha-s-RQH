@@ -41,7 +41,11 @@ namespace Kixha
             Page = 1;
             numberKey = "";
             ResetBoard();
-            category = 1;
+            category = o.Id == "Grow" ? 7 : 1;
+            if (o.Id == "Grow")
+                valueTarget = Flow.Bullet;
+            else if (o.Recipes.Values.Any(n => n.Kind == Op.Bundle))
+                sub = 4;
         }
 
         void ReturnStock()
@@ -95,7 +99,11 @@ namespace Kixha
             index = Data.Cards.Count - 1;
             numberKey = "";
             ResetBoard();
-            category = 1;
+            category = o.Id == "Grow" ? 7 : 1;
+            if (o.Id == "Grow")
+                valueTarget = Flow.Bullet;
+            else if (o.Recipes.Values.Any(n => n.Kind == Op.Bundle))
+                sub = 4;
             Msg("새 카드 추가   ·   " + copy.Title);
         }
 
@@ -114,8 +122,17 @@ namespace Kixha
                 white,
                 true
             );
-            var rows = d.Code.Initial().ToList();
-            T(R(1206, 280, 266, 36), "획득 특성   " + rows.Count, 16, muted, true);
+            var rows = roots
+                .SelectMany(r => r.Walk())
+                .Where(n =>
+                    n.Kind == Op.Module
+                    || n.Kind == Op.Signal
+                    || n.Kind == Op.Hat
+                    || n.Kind == Op.Trait
+                    || n.Kind == Op.Native
+                )
+                .ToList();
+            T(R(1206, 280, 266, 36), "코드 탐색   " + rows.Count, 16, muted, true);
             summaryScroll = GUI.BeginScrollView(
                 R(1203, 324, 282, 336),
                 summaryScroll,
@@ -126,7 +143,13 @@ namespace Kixha
                 var n = rows[j];
                 var rect = R(0, j * 52, 255, 46);
                 Round(rect, selected == n ? C(0x244C48) : soft, 9);
-                T(R(12, j * 52, 230, 46), Name(n), 15, white, true);
+                T(
+                    R(12, j * 52, n.Kind == Op.Trait ? 132 : 230, 46),
+                    Name(n),
+                    15,
+                    n.Kind == Op.Hat || n.Kind == Op.Signal ? gold : white,
+                    true
+                );
                 if (n.Kind == Op.Trait)
                     T(R(141, j * 52, 102, 46), Stat.All[n.Code].Show(n.Value), 15, mint, true, End);
                 if (Tap(rect))
@@ -134,6 +157,16 @@ namespace Kixha
                     selected = n;
                     if (n.Kind == Op.Trait)
                         EditSelected();
+                    else
+                    {
+                        foreach (
+                            var ancestor in roots
+                                .SelectMany(h => h.Walk())
+                                .Where(a => a.Walk().Contains(n))
+                        )
+                            folded.Remove(ancestor);
+                        reveal = n;
+                    }
                 }
             }
             GUI.EndScrollView();

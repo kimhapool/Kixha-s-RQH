@@ -196,6 +196,109 @@ namespace Kixha
         public Dictionary<int, float> Values = new Dictionary<int, float>();
         public List<int> Features = new List<int>();
         public Design Template;
+        public Dictionary<int, string> Labels = new Dictionary<int, string>();
+        public Dictionary<int, Node> Recipes = new Dictionary<int, Node>();
+        public Dictionary<int, int> Owners = new Dictionary<int, int>();
+
+        public void ValidateGraph(Flow flow)
+        {
+            var used = new HashSet<int>();
+            void Visit(Node n, Node parent, int signal)
+            {
+                if (n.Kind == Op.Bundle)
+                {
+                    if (
+                        !Recipes.TryGetValue(n.Code, out var template)
+                        || template.Kind != Op.Bundle
+                        || !used.Add(-n.Code - 1)
+                    )
+                        throw new InvalidDataException("같은 고유 효과 묶음은 한 번만 연결하세요.");
+                }
+                else if (Flow.Graph(n.Kind))
+                {
+                    int expected = parent.Kind == Op.Bundle ? -parent.Code - 1 : parent.Code;
+                    if (
+                        !Owners.TryGetValue(n.Code, out var owner)
+                        || owner != (n.Kind == Op.Call ? signal : expected)
+                        || n.Kind != Op.Call && !used.Add(n.Code)
+                        || n.Kind == Op.Module && parent.Kind != Op.Bundle
+                        || (n.Kind == Op.Signal || n.Kind == Op.Property)
+                            && parent.Kind != Op.Module
+                        || n.Kind == Op.Call && signal == 0
+                    )
+                        throw new InvalidDataException(
+                            "이 고유 블록은 원래 효과의 연결 칸에 놓아 주세요."
+                        );
+                }
+                if (
+                    parent != null
+                    && (
+                        (parent.Kind == Op.Bundle && n.Kind != Op.Module)
+                        || (
+                            parent.Kind == Op.Module && n.Kind != Op.Signal && n.Kind != Op.Property
+                        )
+                    )
+                )
+                    throw new InvalidDataException("동작은 노란색 발동 이벤트 안에 연결하세요.");
+                if (
+                    n.Kind == Op.Property
+                    && n.Code < 4096
+                    && n.A.Walk()
+                        .Any(a => a.Kind == Op.Sensor || a.Kind == Op.Base || a.Kind == Op.Current)
+                    && parent != null
+                    && Labels[parent.Code].StartsWith("탄환 생성")
+                )
+                    throw new InvalidDataException(
+                        "효과 설정에는 숫자, 변수의 시작값, 연산 블록을 사용하세요."
+                    );
+                foreach (var child in n.Body.Concat(n.Else))
+                    Visit(child, n, n.Kind == Op.Signal ? n.Code : signal);
+            }
+            foreach (var root in flow.Scripts.Where(r => r.Kind == Op.Hat))
+                Visit(root, null, 0);
+        }
+
+        public void Upgrade(Flow flow)
+        {
+            foreach (
+                var n in flow
+                    .Scripts.SelectMany(h => h.Walk())
+                    .Where(n => n.Kind == Op.Native)
+                    .ToArray()
+            )
+            {
+                if (!Recipes.TryGetValue(n.Code, out var recipe))
+                    continue;
+                if (recipe.Kind == Op.Hat)
+                {
+                    var parent = flow
+                        .Scripts.SelectMany(h => h.Walk())
+                        .First(x => x.Body.Contains(n) || x.Else.Contains(n));
+                    if (parent.Kind != Op.Hat || parent.Code != 0)
+                        continue;
+                    parent.Body.Remove(n);
+                    var grow =
+                        recipe.Code == 7 ? Flow.Growth(flow) : Flow.ConditionalBoost(flow, Id);
+                    grow.At(
+                        44,
+                        flow.Scripts.Max(h => h.Y + h.Walk().Count(b => !b.Expr) * 55) + 105
+                    );
+                    if (parent.Body.Count == 0)
+                    {
+                        int index = flow.Scripts.IndexOf(parent);
+                        grow.At(parent.X, parent.Y);
+                        flow.Scripts[index] = grow;
+                    }
+                    else
+                        flow.Scripts.Add(grow);
+                }
+                else
+                {
+                    n.Kind = Op.Bundle;
+                    n.Body = recipe.Copy().Body;
+                }
+            }
+        }
 
         public void Capture()
         {
@@ -221,7 +324,11 @@ namespace Kixha
         public Design Materialize(Design edit)
         {
             if (edit?.Code != null)
-                return edit.Copy();
+            {
+                var copy = edit.Copy();
+                Upgrade(copy.Code);
+                return copy;
+            }
             var d = Template.Copy();
             if (edit != null)
                 foreach (var step in edit.Steps)
@@ -424,7 +531,9 @@ namespace Kixha
                     Check(c.Steps.Count == 0 && (!edit || c.Source == c.Id));
                     if (c.Source == "")
                         Check(
-                            !c.Code.Scripts.SelectMany(n => n.Walk()).Any(n => n.Kind == Op.Native)
+                            !c
+                                .Code.Scripts.SelectMany(n => n.Walk())
+                                .Any(n => n.Kind == Op.Native || Flow.Graph(n.Kind))
                         );
                     c.Code.Validate();
                 }
@@ -492,10 +601,13 @@ namespace Kixha
             using (var m = new MemoryStream())
             using (var w = new BinaryWriter(m, Utf))
             {
-                bool linked = Edits.Any(c => c.Code != null) || Cards.Any(c => c.Source != "");
+                bool extended = Edits.Concat(Cards).Any(d => d.Code != null && d.Code.Extended);
+                bool linked =
+                    extended || Edits.Any(c => c.Code != null) || Cards.Any(c => c.Source != "");
                 bool advanced = linked || Cards.Any(c => c.Code != null);
                 w.Write(
-                    linked ? 0x03454352
+                    extended ? 0x04454352
+                    : linked ? 0x03454352
                     : advanced ? 0x02454352
                     : 0x01454352
                 );
@@ -527,7 +639,7 @@ namespace Kixha
                         if (advanced)
                         {
                             w.Write(c.Code != null);
-                            c.Code?.Write(w);
+                            c.Code?.Write(w, extended);
                         }
                     }
                 }
@@ -547,7 +659,12 @@ namespace Kixha
             using (var r = new BinaryReader(m, Utf))
             {
                 int magic = r.ReadInt32();
-                Check(magic == 0x01454352 || magic == 0x02454352 || magic == 0x03454352);
+                Check(
+                    magic == 0x01454352
+                        || magic == 0x02454352
+                        || magic == 0x03454352
+                        || magic == 0x04454352
+                );
                 var p = new Pack { Title = r.ReadString(), Custom = r.ReadInt32() };
                 foreach (var list in new[] { p.Cards, p.Edits })
                 {
@@ -558,7 +675,7 @@ namespace Kixha
                         var c = new Design
                         {
                             Id = r.ReadString(),
-                            Source = magic == 0x03454352 ? r.ReadString() : "",
+                            Source = magic >= 0x03454352 ? r.ReadString() : "",
                             Title = r.ReadString(),
                             Text = r.ReadString(),
                             Art = r.ReadInt32(),
@@ -581,7 +698,7 @@ namespace Kixha
                                 )
                             );
                         if (magic != 0x01454352 && r.ReadBoolean())
-                            c.Code = Flow.Read(r);
+                            c.Code = Flow.Read(r, magic == 0x04454352);
                         list.Add(c);
                     }
                 }
