@@ -9,6 +9,7 @@ Windows apps, game editing tools, patches, and Android APKS files, grouped by pr
 | [Jam Bus](./jam-bus/) | Original and modified Jam Bus 41.0 APKS files |
 | [ROUNDS Card Editor](./rounds-card-editor/) | Windows mod for Old ROUNDS, C# source and seven example card packs |
 | [Sidewire](./sidewire/) | Windows file transfer over WebRTC or Radmin VPN, standalone HTML and source |
+| [Cadence](./cadence/) | Windows ADOFAI chart practice app, optional game clock plugin and C# source |
 
 Large APKS and Windows ZIP files use Git LFS. Run `git lfs pull` after cloning to retrieve them. Extract a Windows ZIP before launching its EXE; keep any included `_internal` directory beside the executable.
 
