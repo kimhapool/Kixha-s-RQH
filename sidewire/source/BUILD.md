@@ -1,0 +1,25 @@
+# Sidewire 1.1.0
+
+Windows 10/11에서 Node.js 24와 .NET Framework 4.x 내장 컴파일러를 사용한다. PowerShell로 소스 폴더의 `./build.ps1`을 실행하면 잠금 파일에 맞춰 의존성을 설치하고 상위 폴더의 `outputs`에 HTML과 Windows 실행기를 생성한다. 앱 실행 시 npm이나 개발 서버는 필요 없다.
+
+- `app.js`는 WebRTC 연결 협의, WebView2 메시지 처리, 송수신과 검증을 처리한다. 일반 P2P에서만 [Cloudflare STUN](https://developers.cloudflare.com/realtime/turn/)을 사용한다.
+- `Roster.cs`는 Radmin VPN의 활성 26.x IPv4 어댑터와 RvRvpnGui가 Windows 접근성 인터페이스에 노출하는 이름, 주소, 네트워크를 읽는다. 창 조작은 하지 않는다. 라드민 프로그램 구조나 표시 상태에 따라 일부 항목이 누락될 수 있다. 명단에 있는 주소 중 Sidewire 응답이 없는 주소만 해당 어댑터의 원본 IP로 ICMP 확인한다.
+- `Radmin.cs`는 라드민 탭을 선택한 동안 UDP 43867로 브로드캐스트와 개별 검색을 수행한다. 소켓 수신 인터페이스와 발신 주소를 검사한다. 최근 14초 이내 응답만 목록에 남기고 주기적으로 다시 그린다. 네트워크별 필터는 접근 권한과 무관하다.
+- TCP 43867에서 Windows SslStream과 TLS 1.2로 연결한다. 송신 측에서 탐색 응답의 인증서 지문과 서버 인증서를 대조한다. 신뢰할 수 있는 별도 채널로 양쪽의 일회성 확인 번호를 대조해야 한다. 자동으로 상대 신원을 보증하지 않는다. 라드민 내 경로 유형은 판별하지 않는다.
+- `page.html`은 화면과 아이콘 원본이다. `build.mjs`가 스크립트와 @noble/hashes 라이선스를 하나의 HTML에 넣는다.
+- `Launcher.cs`는 WebView2로 전용 Windows 창을 연다. 창과 알림 영역에서 DPI에 맞는 화살표 아이콘을 쓴다. `Icon.cs`는 16~256px에 맞춘 19개 프레임을 생성한다. [Microsoft의 크기별 지침](https://learn.microsoft.com/en-us/windows/apps/design/style/iconography/app-icon-construction)을 따랐다.
+- 빌드 시 NuGet에서 [WebView2 SDK 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50)을 내려받고 SHA-256을 검증한다. `--extract-only`는 창을 띄우지 않고 내장 HTML, 로더와 고지문을 추출한다. WebView2 초기화에 실패하면 기본 브라우저를 사용한다.
+- Windows x64에서 빌드 후 `./check-native.ps1`로 내장 리소스와 앱의 두 창을 검증할 수 있다. `python package_release.py`는 배포용 및 소스 ZIP을 만든다.
+- `qa.py`와 `check_pair.py`는 Python Playwright와 로컬 Edge, Chrome을 사용하는 개발용 테스트다. `python -X utf8 qa.py full`은 로컬에서 임시 HTTP 수신 페이지와 브라우저 전용 저장소를 사용해 파일 쓰기를 검사한다. 실제 파일을 주고받는 경로는 WebRTC다. `check_pair.py`는 `SW_EXTRACT` 환경 변수에 EXE에서 추출한 HTML 절대 경로를 지정하고 실행한다.
+
+## 1.1.0 검증
+
+- Windows x64와 .NET Framework 4.8에서 `./check-vpn.ps1`로 루프백 핑, 목록 병합, 만료, 자동 발견, TLS 연결을 시험한다. 실제 VPN 어댑터가 있으면 패킷을 보내지 않고 소켓 바인딩까지 검사한다. 선택 인자 `-ReadLocalList`는 열려 있는 Radmin 창에서 명단을 읽고 수만 출력한다.
+- `python -X utf8 roster_ui.py`는 가상 명단으로 온라인 필터, 그룹 선택, 작은 화면과 재시도를 검사한다. 단일 HTML은 일반 P2P 전용이다.
+- `./check-native.ps1`은 화면에 표시하지 않는 WebView2 인스턴스로 두 모드를 각각 연결해 2,097,385바이트 파일을 양방향 전송하고 저장본을 비교한다. 라드민 모드는 두 루프백 IP로 자동 발견, 거절 후 다시 연결, 12 MiB 파일 중단 후 이어받기와 독립 해시 검사를 통과했다. 실제 라드민 네트워크를 사이에 둔 두 PC 테스트는 남아 있다.
+
+일반 P2P는 같은 Windows PC의 서로 다른 Edge와 Chrome 프로세스에서 검증했다. 양방향 동시 전송, 잘못된 코드, 수신 거절, 취소, 빈 파일, 한글 파일명, 연결 종료 뒤 다운로드, 잘못된 해시 거부를 확인했다. 144 MiB 전송 중 연결을 끊었다가 새 초대와 응답으로 재연결했다. 전송 전후 SHA-256이 일치했다. 브라우저의 [파일 쓰기 API](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access)는 저장 대화상자 대신 브라우저 전용 임시 저장소의 파일 핸들을 넣어 시험했다.
+
+1.0.1에서는 전용 Windows 창 두 개를 배경에서 열어 실제 창과 트레이 아이콘을 추출하고, 2,097,385바이트씩 양방향으로 전송 후 저장한 파일의 모든 바이트를 비교했다.
+
+실제 다른 두 PC의 NAT 통과, 학교망, Android와 iOS 실기기, Windows 기본 저장 대화상자의 수동 선택, 10 GB 이상 전송은 검증 범위 밖이다. 앱을 다시 실행하면 이전 세션을 복원할 수 없다. 파일명과 주소를 공유하지 않고 양쪽 진단 기록으로 연결을 확인할 수 있다.

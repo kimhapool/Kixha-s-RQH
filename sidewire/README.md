@@ -1,0 +1,36 @@
+# Sidewire
+
+Sidewire 1.1.0 transfers files between two people without router port forwarding. Both people can send and receive at the same time. Choose an invitation code for WebRTC or find a teammate on an existing Radmin VPN network.
+
+- [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the unsigned Windows app, standalone HTML, Korean guide and WebView2 notices. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire-Windows.zip).
+- [source/](./source/) contains the matching C# and JavaScript sources, [build instructions](./source/BUILD.md) and tests.
+- [한국어 사용법](./source/사용법.txt) covers setup, transfer limits and troubleshooting.
+
+## Send a file
+
+1. Extract the ZIP on both PCs. Open `Sidewire.exe` on Windows 10 or 11 with .NET Framework 4.8 and WebView2. For WebRTC only, you can also open `Sidewire.html` directly in a recent Chrome or Edge browser.
+2. Choose a connection method.
+   - **일반 P2P** — Select **초대 만들기** and send the invitation privately. The other person selects **초대받기**, pastes it and selects **응답 만들기**. Paste their reply and select **연결하기**. Codes can contain IP addresses. WebRTC uses Cloudflare STUN and has no TURN fallback.
+   - **Radmin VPN** — Join the same Radmin VPN network, open the member list and select the **Radmin VPN** tab in both Windows apps. Select **연결** beside an available peer. The other person selects **연결 수락**. Discovery uses UDP 43867 and the TLS connection uses TCP 43867.
+3. Compare the eight characters shown under **확인 번호** over a trusted voice call. Disconnect if they differ. Pick a file or drop it into the transfer window. The recipient must approve each file.
+4. Use **저장 위치 선택** for large files. **다운로드로 받기** keeps files up to 128 MiB in memory until you click **다운로드**. Wait for the SHA-256 check to finish.
+
+![Radmin VPN tab with sample members and availability](./source/docs/radmin.png)
+
+## Radmin availability
+
+While this tab is open, Sidewire reads names, groups and addresses from the local Radmin window through Windows accessibility APIs. It advertises availability on the VPN. The network selector filters the display only. If names are unavailable, use **IP 확인** with the other person's Radmin IPv4 address.
+
+| Status | Meaning |
+| --- | --- |
+| 전송 가능 | Sidewire responded and can accept a connection. |
+| 사용 중 | Sidewire is handling another connection. |
+| 전송 불가 | The VPN address answered a ping but Sidewire did not respond. |
+
+Only recent responses appear. A firewall that blocks both checks can hide an online member. A disconnected member may remain visible for up to about 20 seconds.
+
+## Checks and limits
+
+Keep both windows open to resume a transfer. Reconnect to the same person, then select **다시 전송 요청** on the sender and **이어서 받기** on the receiver. Closing or reloading either window loses the session.
+
+Local checks covered two-way transfers, request rejection, file verification and resuming a 144 MiB WebRTC transfer and a 12 MiB TLS transfer. The VPN test used two loopback addresses on one Windows PC. Transfers between separate PCs over Radmin VPN remain unverified.
