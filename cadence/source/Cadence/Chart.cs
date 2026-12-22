@@ -6,7 +6,10 @@ using System.Windows.Input;
 
 namespace Cadence;
 public record Note(int Floor,double Time,double Hold=0,int Taps=1);
-public record Hit(int Floor,double Time,double Duration,int Key);
+public record Hit(int Floor,double Time,double Duration,int Key){
+    public bool IsHold{get;init;}
+    public bool TwoKey{get;init;}
+}
 public class Chart {
     public string Title,Artist,FileName;
     public double Bpm,Pitch;

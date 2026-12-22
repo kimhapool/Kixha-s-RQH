@@ -10,8 +10,11 @@ public static class Hands {
         Key.J,Key.K,Key.L,Key.OemSemicolon,Key.M,Key.OemComma,Key.OemPeriod,Key.OemQuestion];
 
     public static int Width(double bpm)=>bpm switch{
-        <=1050.01=>2, <=1450=>4, <1900=>6, <=2600=>8, <=3200=>10, <=3650=>12, <3999.99=>14, _=>16
+        <=1000.000001=>2, <=1450=>4, <1900=>6, <=2600=>8, <=3200=>10, <=3650=>12, <3999.99=>14, _=>16
     };
+
+    public const double RepeatMs=60000d/500;
+    public const double TwoKeyMs=150;
 
     static int Finger(int rank,int half){
         int top=Math.Min(half,4);
@@ -52,7 +55,7 @@ public static class Hands {
 
         int rank=0,lastHalf=0,roll=0;
         bool right=snow, second=false;
-        bool Available(int key,double at)=>reserved[key]<=at;
+        bool Available(int key,double at)=>reserved[key]<=at+1e-6*rate;
         void Shorten(int j,double until){
             var old=hits[j];
             if(old.Time+old.Duration>until)hits[j]=old with{Duration=Math.Max(0,until-old.Time)};
@@ -60,16 +63,18 @@ public static class Hands {
         void Emit(int i,double at,int key,double beat=0){
             var n=notes[i];
             int prev=previousHit[key];
-            if(prev>=0){
+            if(prev>=0&&!hits[prev].IsHold){
                 // Trim the tail retroactively. A long release must never reroute a finger.
                 double delta=at-hits[prev].Time;
                 Shorten(prev,at-Math.Min(6*rate,delta*.2));
             }
             double original=Math.Clamp((beat>0?beat:Math.Min(Gap(i),Gap(i+1)))*.59,1,38)*rate;
             double duration=n.Hold>0?n.Hold:original*length;
-            reserved[key]=at+(n.Hold>0?n.Hold:0.05*rate);
+            bool capped=n.Hold<=0&&widths[i]==2;
+            if(capped)duration=Math.Min(duration,TwoKeyMs*rate);
+            reserved[key]=at+Math.Max(RepeatMs*rate,n.Hold>0?n.Hold+rate:0);
             previousHit[key]=hits.Count;
-            hits.Add(new(n.Floor,at,duration,key));
+            hits.Add(new(n.Floor,at,duration,key){IsHold=n.Hold>0,TwoKey=capped});
         }
 
         int Find(int preferred,int half,bool firstRight,bool pair,double at,double other){
@@ -137,7 +142,7 @@ public static class Hands {
             if(finger<0){
                 right=!right;
                 finger=Find(step,half,right,false,n.Time,0);
-                if(finger<0)throw new InvalidDataException($"타일 {n.Floor}의 입력 키가 부족합니다.");
+                if(finger<0)throw new InvalidDataException($"타일 {n.Floor}에서 키당 500 BPM을 초과합니다. 최대 키 수를 늘려 주세요.");
             }
             Emit(i,n.Time,(right?8:0)+finger);
             if(grouped){

@@ -43,6 +43,7 @@ public class Player {
     public Key[] Keys;
     public Chart Chart;
     readonly double[] release=new double[16];
+    readonly double[] repeatAt=new double[16],liftAt=new double[16];
     readonly KeyMap.Packet[] packet=new KeyMap.Packet[1];
     KeyMap.Packet[] downPackets,upPackets;
     int stopKey=0x77;
@@ -183,28 +184,30 @@ public class Player {
                 }
                 double t=(now-origin-Offset)*rate;
                 Position=Math.Max(0,t-zero);
-                double wake=index<hits.Length?hits[index].Time:double.PositiveInfinity;
+                double wake=index<hits.Length?Math.Max(hits[index].Time,t+(repeatAt[hits[index].Key]-now)*rate):double.PositiveInfinity;
                 for(int i=0;i<16;i++)if(release[i]>0){
-                    if(t>=release[i]){Send(i,true);release[i]=0;}
-                    else wake=Math.Min(wake,release[i]);
+                    if(t>=release[i]||now>=liftAt[i]){Send(i,true);release[i]=0;}
+                    else wake=Math.Min(wake,Math.Min(release[i],t+(liftAt[i]-now)*rate));
                 }
                 if(index>=hits.Length&&double.IsInfinity(wake)){State=Preview?"미리보기 완료":"연주 완료";return;}
-                if(index<hits.Length&&hits[index].Time<=t){
+                // Apply the real-time limit even if the game clock jumps or a frame arrives late.
+                if(index<hits.Length&&hits[index].Time<=t&&now>=repeatAt[hits[index].Key]){
                     if(!Preview&&t-hits[index].Time>90*rate){State="동기화 지연 · 정지";return;}
-                    do{
-                        if(Stop||(!Preview&&(GetForegroundWindow()!=gameWindow||Foreground()!=pid))){State="정지";return;}
-                        var hit=hits[index++];
-                        // A late scheduler wake-up must never turn consecutive taps into Alt+Tab, Ctrl+Esc, etc.
-                        for(int j=0;j<release.Length;j++){
-                            if(release[j]>0&&KeyMap.Modifier(Keys[j])){Send(j,true);release[j]=0;}
-                        }
-                        if(release[hit.Key]!=0)Send(hit.Key,true);
-                        Send(hit.Key,false);
-                        release[hit.Key]=Math.Max(.001,hit.Time+hit.Duration);
-                    }while(index<hits.Length&&hits[index].Time<=t);
+                    if(Stop||(!Preview&&(GetForegroundWindow()!=gameWindow||Foreground()!=pid))){State="정지";return;}
+                    var hit=hits[index++];
+                    // A late scheduler wake-up must never turn consecutive taps into Alt+Tab, Ctrl+Esc, etc.
+                    for(int j=0;j<release.Length;j++){
+                        if(release[j]>0&&KeyMap.Modifier(Keys[j])){Send(j,true);release[j]=0;}
+                    }
+                    if(release[hit.Key]!=0)Send(hit.Key,true);
+                    double down=Now;
+                    Send(hit.Key,false);
+                    repeatAt[hit.Key]=down+Hands.RepeatMs;
+                    liftAt[hit.Key]=hit.TwoKey?down+Hands.TwoKeyMs:double.PositiveInfinity;
+                    release[hit.Key]=Math.Max(.001,hit.Time+hit.Duration);
                     Index=index;continue;
                 }
-                if((wake-t)/rate>1.7||Preview)Thread.Sleep(1);else Thread.SpinWait(45);
+                if((wake-t)/rate>1.7)Thread.Sleep(1);else Thread.SpinWait(45);
             }
             State="정지";
         }finally{ReleaseAll();}
