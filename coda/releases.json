@@ -1,20 +1,20 @@
 [
   {
-    "tag_name": "v0.5.0",
+    "tag_name": "v0.5.1",
     "prerelease": false,
     "draft": false,
-    "body": "CODA for Windows. Night and Day listening views, waveform seeking, album navigation, queue, related songs and synchronized lyrics.",
+    "body": "Guest Home now falls back to new releases and charts when the feed is empty. Night and Day listening views, waveform seeking, album navigation, queue, related songs and synchronized lyrics.",
     "assets": [
       {
         "name": "CODA-Windows.zip",
-        "size": 23828054,
-        "digest": "sha256:9012983c1a0fb4878bca878b3690d630378af33453b1e9bf2e844c530fa64dd0",
+        "size": 23811884,
+        "digest": "sha256:9998c04114102c38b06ebb422467a371902f9ffe7b1adfab09607d18143a0a14",
         "browser_download_url": "https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/coda/CODA-Windows.zip"
       },
       {
         "name": "CODA-Setup-x64.exe",
-        "size": 18005108,
-        "digest": "sha256:3dfc5d2aa1ab2a47aad785d54b149d7809503bf8af0fd085de0777b0adced752",
+        "size": 17830299,
+        "digest": "sha256:44070c578b17479e8f4e8fe335e22ef736c843f8aaadcf7647627896c2238d52",
         "browser_download_url": "https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/coda/CODA-Setup-x64.exe"
       }
     ]

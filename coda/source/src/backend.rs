@@ -1816,7 +1816,13 @@ impl Backend {
         let (what, quiet) = (req.name(), req.quiet());
         let res: anyhow::Result<Option<Resp>> = async {
             Ok(Some(match req {
-                Req::Home(params, videos) => Resp::Home(ytm::home(api, params.as_deref(), me, videos).await?),
+                Req::Home(params, videos) => {
+                    let mut home = ytm::home(api, params.as_deref(), me, videos).await?;
+                    if !me && params.is_none() && home.shelves.is_empty() {
+                        self.guest_shelves(&mut home).await;
+                    }
+                    Resp::Home(home)
+                }
                 Req::HomeMore(token, videos) => Resp::HomeMore(ytm::home_more(api, &token, me, videos).await?),
                 Req::MoreQuickPicks(seed) => {
                     let tracks = ytm::radio(api, &seed, None, me, 0).await?;
@@ -2499,6 +2505,57 @@ impl Backend {
     }
 
     /// Explore: the charts, new albums by charting artists or the listener's own, and
+    /// A signed-out homepage can be a valid but completely empty response.
+    /// Use public catalog data only, without changing a signed-in feed or a filter.
+    async fn guest_shelves(&self, home: &mut ytm::HomePage) {
+        use model::{Shelf, ShelfKind};
+        use tokio::time::timeout;
+        let api = &*self.api;
+        let budget = std::time::Duration::from_secs(5);
+        let (charts, albums) = tokio::join!(
+            timeout(budget, ytm::charts(api)),
+            timeout(budget, ytm::new_albums(api, false)),
+        );
+        let mut releases = distinct_releases(albums.ok().and_then(Result::ok).unwrap_or_default());
+        let charts = charts.ok().and_then(Result::ok);
+        let mut tracks = charts.as_ref().map(|c|c.top.clone()).unwrap_or_default();
+        let new = !releases.is_empty();
+        if !new {
+            // Curated starting points only when the service provides no release shelf.
+            // The albums, their art and the song links always come from the service.
+            let artists = ["The Marías", "wave to earth", "Yerin Baek", "ADOY", "HYUKOH", "Men I Trust"];
+            let jobs = artists.into_iter().map(|name| async move {
+                let cards = timeout(budget, ytm::search_cards(api, name, ytm::Filter::Albums, false)).await.ok()?.ok()?;
+                cards.into_iter().find(|c| matches!(c.target, Target::Album(_)))
+            });
+            releases = distinct_releases(futures_util::future::join_all(jobs).await.into_iter().flatten().collect());
+        }
+        releases.truncate(24);
+        if tracks.is_empty() {
+            let jobs = releases.iter().filter_map(|card| match &card.target { Target::Album(id)=>Some(id), _=>None })
+                .take(5).map(|id|async move {timeout(budget,ytm::album(api,id)).await.ok()?.ok()});
+            let mut lists=futures_util::future::join_all(jobs).await.into_iter().flatten().map(|a|a.tracks.into_iter()).collect::<Vec<_>>();
+            for _ in 0..4 {
+                for songs in &mut lists {
+                    if let Some(t) = songs.next() && !tracks.iter().any(|s|s.id==t.id) { tracks.push(t); }
+                }
+            }
+        }
+        let mut add = |title:&str,kind| home.shelves.push(Shelf {
+            title:title.to_owned(), kind, own:false, speed_dial:false, strapline:None, strap_thumb:None,
+        });
+        if !releases.is_empty() {
+            add(if new {crate::tr!("nav-new-albums-singles")}else{crate::tr!("nav-albums")},ShelfKind::Cards(releases));
+        }
+        if !tracks.is_empty() {
+            tracks.truncate(24);
+            let title=if charts.as_ref().is_some_and(|c|!c.top.is_empty()) {crate::tr!("nav-top-songs")}else{crate::tr!("nav-songs")};
+            add(title,ShelfKind::Songs{tracks,rows:4,episodes:false});
+        }
+        if let Some(c)=charts && !c.playlists.is_empty() {add(crate::tr!("nav-charts"),ShelfKind::Cards(c.playlists));}
+        log::info!("CODA: {} guest home shelves",home.shelves.len());
+    }
+
     /// Moods & genres.
     async fn explore(&self, preferred_artists: &[String], me: bool) -> anyhow::Result<Resp> {
         let api = &*self.api;

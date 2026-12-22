@@ -1,4 +1,4 @@
-# CODA 0.5.0 · Windows x64
+# CODA 0.5.1 · Windows x64
 
 CODA is an independent Rust desktop client for YouTube Music. It is a modified version of [Aeri / ytm-rs](https://github.com/grapedjuice/ytm-rs/tree/6e67f0aea9128295ff818fbf3ec492e43b587427) by grapedjuice and contributors. It has no affiliation with YouTube or Google.
 
@@ -15,6 +15,8 @@ Windows 10 또는 11 x64에서 설치 프로그램을 실행하거나 CODA-Windo
 - 계정에 저장되는 좋아요, 보관함, 업로드, 구독 등은 로그인과 계정 권한이 필요합니다. 공개 검색이 곡 목록을 주지 않을 때는 검색된 앨범 최대 3개에서 일치하는 곡을 찾습니다. 지역이나 서비스 상태에 따라 일부 결과가 없을 수 있습니다.
 - Discord 상태 표시는 기본적으로 꺼져 있습니다. Last.fm을 사용할 때에는 본인 애플리케이션의 CODA_LASTFM_API_KEY와 CODA_LASTFM_API_SECRET 환경 변수를 설정한 뒤 앱을 다시 시작합니다. 키를 저장소나 압축 파일에 넣지 마세요.
 - 전송, 기기 연결, 가사, 노래 인식, 보컬 분리, 스크로블, 함께 듣기는 각각 외부 서비스, 네트워크, 별도 모델 또는 호환 장치가 필요할 수 있습니다. 다운로드는 이용 권한이 있는 콘텐츠에만 사용하세요.
+
+비로그인 홈 피드가 비어 있으면 YouTube Music의 최신 발매작과 차트를 불러옵니다. 이 목록도 비어 있을 때는 공개 앨범을 몇 장 골라 보여줍니다. 이 경우 기본 선곡은 사용자의 청취 이력과 무관합니다.
 
 ## Changes and distribution
 
