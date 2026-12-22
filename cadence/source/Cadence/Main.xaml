@@ -64,8 +64,10 @@
    </Border>
    <DockPanel Grid.Row="2">
     <TextBlock FontWeight="SemiBold" Text="타법" Margin="0,0,16,0"/>
-    <Button x:Name="Jipper" VerticalAlignment="Center" Content="지퍼   ·   밖안" Height="37" Padding="18,4"/>
-    <Button x:Name="Snow" VerticalAlignment="Center" Content="스노어   ·   계단 혼합" Height="37" Padding="18,4" Margin="6,0,0,0"/>
+    <Button x:Name="Jipper" VerticalAlignment="Center" Content="지퍼   ·   밖안" Height="37" Padding="12,4"/>
+    <Button x:Name="Snow" VerticalAlignment="Center" Content="스노어   ·   계단 혼합" Height="37" Padding="12,4" Margin="6,0,0,0"/>
+    <Button x:Name="ModeButton" Height="37" VerticalAlignment="Center" Margin="12,0,0,0" Padding="9,4" Width="113" FontSize="13"/>
+    <Button x:Name="LengthButton" Height="37" VerticalAlignment="Center" Margin="6,0,0,0" Padding="9,4" Width="87" FontSize="13"/>
     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
      <TextBlock Foreground="{StaticResource Soft}" Text="최대 키 수" Margin="0,0,12,0"/>
      <Button x:Name="Less" Height="34" Content="−" Padding="10,4"/>

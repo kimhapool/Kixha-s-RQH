@@ -20,15 +20,45 @@ foreach(var (vk,scan,ext,expected) in new (int,int,bool,Key)[]{
 }
 if(KeyMap.StopKey([Key.F8,Key.F9])!=0x79)throw new Exception("Stop collision");
 Console.WriteLine($"{catalog.Length} keys saved and encoded, 16 message cases, hotkey collision OK");
+void Check(bool ok,string label){if(!ok)throw new Exception(label);}
+foreach(bool snow in new[]{true,false}){
+    int[] expected=[3,11,2,10,1,9,0,8];
+    int Mirror(int key)=>snow?key^8:key;
+    foreach(double rate in new[]{1,1.2})
+    foreach(int limit in new[]{8,10,16}){
+        var stream=Enumerable.Range(0,128).Select(i=>new Note(i,i*30+(i%2)*.000001)).ToArray();
+        var h=Hands.Plan(stream,snow,rate,limit);
+        var original=Hands.Plan(stream,snow,rate,limit,StrokeMode.Alternating,1);
+        for(int i=0;i<h.Length;i++){
+            Check(h[i].Key==Mirror(expected[i%8]),"2000 BPM direction");
+            Check(original[i].Time==stream[i].Time&&original[i].Key==h[i].Key,"natural timing");
+            Check(Math.Abs(h[i].Duration-88.5)<.001,"5x");
+            if(i%2==1)Check(Math.Abs(h[i].Time-h[i-1].Time-6*rate)<.001,"pair timing");
+        }
+        var mix=stream.Select((n,i)=>n with{Time=i/5*120+(new int[]{0,15,30,60,90})[i%5]}).ToArray();
+        Check(Hands.Plan(mix,snow,rate,limit).Select((a,i)=>a.Key==Mirror(expected[i%8])).All(b=>b),"mixed pulse reset");
+    }
+    int[] chord=[0,8,0,1,8];
+    foreach(var ns in new Note[][]{
+        [new(0,0),new(1,120),new(2,240),new(3,260),new(4,360)],
+        [new(0,0),new(1,120),new(2,240,0,2),new(3,360)]}){
+        var x=Hands.Plan(ns,snow,1,10);
+        Check(x.Select(a=>a.Key).SequenceEqual(chord.Select(Mirror))&&x[3].Time-x[2].Time<=4.001,"adjacent chord");
+    }
+    var hold=Hands.Plan([new(1,0,300),new(2,120),new(3,240)],snow,1,10);
+    Check(hold[0].Duration==300&&hold[0].Key!=hold[2].Key,"hold");
+}
+Console.WriteLine("Paired / alternating, mixed subdivisions, adjacent accents, holds and length OK");
 int total=0,bad=0,hits=0;
 foreach(var dir in args)
 foreach(var file in Directory.GetFiles(dir,"*.adofai",SearchOption.AllDirectories)){
     total++;
     try{
         var c=Chart.Load(file);
-        foreach(bool s in new[]{true,false}){
-            var h=Hands.Plan(c.Notes,s,c.Pitch,16);
-            if(h.Length<c.Notes.Length||h.Zip(h.Skip(1)).Any(pair=>pair.First.Time>pair.Second.Time)) throw new Exception("Order");
+        foreach(bool s in new[]{true,false})
+        foreach(var mode in Enum.GetValues<StrokeMode>()){
+            var h=Hands.Plan(c.Notes,s,c.Pitch,16,mode);
+            if(h.Length!=c.Notes.Sum(n=>n.Taps)||h.Zip(h.Skip(1)).Any(pair=>pair.First.Time>pair.Second.Time)) throw new Exception("Order");
             foreach(var seq in h.GroupBy(a=>a.Key)){
                 if(seq.Zip(seq.Skip(1)).Any(x=>x.First.Time+x.First.Duration>=x.Second.Time)) throw new Exception("Overlap");
             }

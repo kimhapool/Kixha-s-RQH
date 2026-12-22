@@ -1,4 +1,4 @@
-# Cadence 1.1.0
+# Cadence 1.2.0
 
 Build on Windows x64 with the .NET 10 SDK, the .NET Framework 4.8 targeting pack, your Steam copy of A Dance of Fire and Ice with Unity Mod Manager installed. Set the game directory below to your local copy. The Link build uses local reference assemblies. The desktop build embeds only the new plugin.
 
@@ -9,6 +9,6 @@ dotnet publish Cadence -c Release -o dist
 dotnet run --project Test -c Release -- "D:\SteamLibrary\steamapps\workshop\content\977950"
 ~~~
 
-Place Link/Info.json and the built CadenceLink.dll in a CadenceLink folder inside CadenceLink-UMM.zip. Ship Cadence.exe with 사용법.txt, Pulse and third-party notices. Do not redistribute game assemblies. Test accepts one or more chart directories and checks both profiles for monotonic timing and overlapping key presses. It never sends keystrokes.
+Place Link/Info.json and the built CadenceLink.dll in a CadenceLink folder inside CadenceLink-UMM.zip. Ship Cadence.exe with 사용법.txt, Pulse, Inside Eight and third-party notices. Do not redistribute game assemblies. Test accepts one or more chart directories and checks both profiles in all three modes for monotonic timing and overlapping key presses. It never sends keystrokes.
 
 The clock plugin reports floor timing, geometry, state and playback rate using a local, process-specific memory mapping. The player checks the focused Unity window and consumes that clock. Preview uses the chart only. Manual mode starts at the first physical Space press in the game window. No charts or recordings are uploaded.

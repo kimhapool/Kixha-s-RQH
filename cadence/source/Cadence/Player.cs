@@ -31,7 +31,10 @@ public class Player {
     public volatile int Index;
     public volatile Hit[] Timeline=[];
     public double Position;
-    public double[] Lights=new double[16];
+    public readonly bool[] Pressed=new bool[16];
+    public StrokeMode Mode=StrokeMode.Paired;
+    public int LengthFactor=5;
+    public Action<int,bool,double> Observe;
     public bool Preview;
     public bool Manual;
     public double Rate=1,Offset,Seek;
@@ -56,12 +59,15 @@ public class Player {
         return false;
     }
     void Send(int i,bool up){
-        if(Preview)return;
-        packet[0]=up?upPackets[i]:downPackets[i];
-        if(SendInput(1,packet,40)!=1){
-            if(up){SendInput(1,packet,40);return;}
-            throw new Exception("입력이 차단됐습니다. 게임과 실행 권한을 맞춰 주세요.");
+        if(!Preview){
+            packet[0]=up?upPackets[i]:downPackets[i];
+            if(SendInput(1,packet,40)!=1){
+                if(up)SendInput(1,packet,40);
+                else throw new Exception("입력이 차단됐습니다. 게임과 실행 권한을 맞춰 주세요.");
+            }
         }
+        Volatile.Write(ref Pressed[i],!up);
+        Observe?.Invoke(i,!up,Now);
     }
     void ReleaseAll(){
         for(int i=0;i<16;i++)if(release[i]>0){Send(i,true);release[i]=0;}
@@ -119,7 +125,7 @@ public class Player {
         var gameWindow=GetForegroundWindow();
         if(!Preview&&(!UnityWindow()||Foreground()!=pid)){State="창 전환으로 정지";return;}
         var notes=Chart.Notes;
-        var hits=m==null?Hands.Plan(notes,Snow,Rate,Limit):Array.Empty<Hit>();
+        var hits=m==null?Hands.Plan(notes,Snow,Rate,Limit,Mode,LengthFactor,Keys):Array.Empty<Hit>();
         Timeline=hits;
         double origin=Now,rate=Rate,zero=0;
         int index=0,epoch=-1;
@@ -157,7 +163,7 @@ public class Player {
                         if(ep!=m.ReadInt32(16))continue;
                         if(notes==null){State="다른 맵 · 입력 차단";Thread.Sleep(80);continue;}
                         zero=notes[0].Time;
-                        hits=Hands.Plan(notes,Snow,speed,Limit);
+                        hits=Hands.Plan(notes,Snow,speed,Limit,Mode,LengthFactor,Keys);
                         index=Array.FindIndex(hits,h=>h.Floor>current&&h.Time>=song-20);
                         if(index<0){Thread.Sleep(12);continue;}
                         Timeline=hits;Index=index;epoch=ep;started=true;
@@ -171,7 +177,7 @@ public class Player {
                     }
                 }else if(!started){
                     bool pressed=Down(32);
-                    if(pressed&&!space){origin=now;started=true;Index=index=1;State="첫 타 동기화";Lights[hits[0].Key]=now;}
+                    if(pressed&&!space){origin=now-hits[0].Time/rate;started=true;Index=index=1;State="첫 타 동기화";}
                     space=pressed;
                     if(!started){Thread.Sleep(1);continue;}
                 }
@@ -194,8 +200,7 @@ public class Player {
                         }
                         if(release[hit.Key]!=0)Send(hit.Key,true);
                         Send(hit.Key,false);
-                        release[hit.Key]=hit.Time+hit.Duration;
-                        Lights[hit.Key]=now;
+                        release[hit.Key]=Math.Max(.001,hit.Time+hit.Duration);
                     }while(index<hits.Length&&hits[index].Time<=t);
                     Index=index;continue;
                 }

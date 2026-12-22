@@ -11,7 +11,10 @@ using System.IO.MemoryMappedFiles;
 
 namespace Cadence;
 public partial class Main:Window {
+    static readonly string[] Modes=["양손 동타","양손 교대","한 손씩"];
     class Options {
+        public StrokeMode Mode{get;set;}=StrokeMode.Paired;
+        public int LengthFactor{get;set;}=5;
         public bool Snow{get;set;}
         public bool Manual{get;set;}
         public bool Credit{get;set;}=true;
@@ -19,6 +22,13 @@ public partial class Main:Window {
         public double Speed{get;set;}=1;
         public double Offset{get;set;}
         public Key[] Keys{get;set;}=Hands.Default.ToArray();
+        public Key[] AlternateKeys{get;set;}=Hands.Default.ToArray();
+        public bool Alternate{get;set;}
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Key[] Current{
+            get=>Alternate?AlternateKeys:Keys;
+            set{if(Alternate)AlternateKeys=value;else Keys=value;}
+        }
         public string Root{get;set;}="";
     }
     readonly string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Cadence","settings.json");
@@ -39,8 +49,12 @@ public partial class Main:Window {
     public Main(){
         InitializeComponent();
         try{ if(File.Exists(file))opt=JsonSerializer.Deserialize<Options>(File.ReadAllText(file))??new(); }catch{}
-        if(opt.Keys?.Length!=16||opt.Keys.Distinct().Count()!=16||opt.Keys.Any(k=>!KeyMap.Valid(k)))opt.Keys=Hands.Default.ToArray();
+        bool ValidLayout(Key[] keys)=>keys?.Length==16&&keys.Distinct().Count()==16&&keys.All(KeyMap.Valid);
+        if(!ValidLayout(opt.Keys))opt.Keys=Hands.Default.ToArray();
+        if(!ValidLayout(opt.AlternateKeys))opt.AlternateKeys=Hands.Default.ToArray();
         opt.Speed=Math.Clamp(opt.Speed,.1,4);opt.Offset=Math.Clamp(opt.Offset,-500,500);
+        if(!Enum.IsDefined(opt.Mode))opt.Mode=StrokeMode.Paired;
+        opt.LengthFactor=Math.Clamp(opt.LengthFactor,1,5);
         if(opt.Limit<2||opt.Limit>16||opt.Limit%2!=0)opt.Limit=16;
         if(string.IsNullOrEmpty(opt.Root)||!File.Exists(Path.Combine(opt.Root,Setup.Exe)))opt.Root=Setup.Locate();
         Speed.Text=opt.Speed.ToString("0.00");Delay.Text=opt.Offset.ToString();
@@ -51,8 +65,11 @@ public partial class Main:Window {
             var menu=new ContextMenu();
             var credit=new MenuItem{Header="Powered By Kixha",IsCheckable=true,IsChecked=opt.Credit};
             credit.Click+=(_,_)=>{opt.Credit=credit.IsChecked;Refresh();};
-            var reset=new MenuItem{Header="키 배열 초기화"};
-            reset.Click+=(_,_)=>{opt.Keys=Hands.Default.ToArray();Refresh();};
+            var swap=new MenuItem{Header="보조 키 배열 사용",IsCheckable=true,IsChecked=opt.Alternate};
+            swap.Click+=(_,_)=>{opt.Alternate=swap.IsChecked;Status.Text=opt.Alternate?"보조 키 배열":"기본 키 배열";Refresh();Save();};
+            menu.Items.Add(swap);
+            var reset=new MenuItem{Header="현재 키 배열 초기화"};
+            reset.Click+=(_,_)=>{opt.Current=Hands.Default.ToArray();Refresh();Save();};
             menu.Items.Add(credit);menu.Items.Add(reset);
             menu.PlacementTarget=Prefs;menu.IsOpen=true;
         };
@@ -72,6 +89,18 @@ public partial class Main:Window {
         }
         Open.Click+=(_,_)=>Browse();
         Drop+=async(_,e)=>{if(e.Data.GetData(DataFormats.FileDrop) is string[] files&&files.Length>0)await Load(files[0]);};
+        void Choose(Button button,string[] options,int current,Action<int> set){
+            var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            for(int i=0;i<options.Length;i++){
+                int index=i;
+                var item=new MenuItem{Header=options[i],IsChecked=i==current};
+                item.Click+=(_,_)=>{set(index);Refresh();Save();};
+                menu.Items.Add(item);
+            }
+            menu.IsOpen=true;
+        }
+        ModeButton.Click+=(_,_)=>Choose(ModeButton,Modes,(int)opt.Mode,i=>opt.Mode=(StrokeMode)i);
+        LengthButton.Click+=(_,_)=>Choose(LengthButton,["길이 ×1","길이 ×2","길이 ×3","길이 ×4","길이 ×5"],opt.LengthFactor-1,i=>opt.LengthFactor=i+1);
         Jipper.Click+=(_,_)=>{opt.Snow=false;Refresh();};Snow.Click+=(_,_)=>{opt.Snow=true;Refresh();};
         Auto.Click+=(_,_)=>{opt.Manual=false;Refresh();};Manual.Click+=(_,_)=>{opt.Manual=true;Refresh();};
         Less.Click+=(_,_)=>{opt.Limit=Math.Max(2,opt.Limit-2);Refresh();};
@@ -108,7 +137,7 @@ public partial class Main:Window {
         foreach(var (title,items) in KeyMap.Groups()){
             var group=new MenuItem{Header=title};
             foreach(var k in items){
-                var item=new MenuItem{Header=KeyMap.Label(k),IsChecked=opt.Keys[slot]==k};
+                var item=new MenuItem{Header=KeyMap.Label(k),IsChecked=opt.Current[slot]==k};
                 item.Click+=(_,_)=>Assign(slot,k);
                 group.Items.Add(item);
             }
@@ -122,13 +151,13 @@ public partial class Main:Window {
     }
     void Assign(int slot,Key key){
         if(slot<0||Active||busy||!KeyMap.Valid(key))return;
-        int other=Array.IndexOf(opt.Keys,key);
-        if(other>=0)opt.Keys[other]=opt.Keys[slot];
-        opt.Keys[slot]=key;
+        int other=Array.IndexOf(opt.Current,key);
+        if(other>=0)opt.Current[other]=opt.Current[slot];
+        opt.Current[slot]=key;
         editing=-1;Status.Text=KeyMap.Label(key)+" 등록   ·   정지 "+StopLabel;
         Refresh();Save();
     }
-    string StopLabel=>KeyMap.Label(KeyMap.FromVirtual(KeyMap.StopKey(opt.Keys)));
+    string StopLabel=>KeyMap.Label(KeyMap.FromVirtual(KeyMap.StopKey(opt.Current)));
     void Capture(ref MSG msg,ref bool handled){
         // Only consume messages in this window during a user-initiated rebind.
         if(handled||editing<0||!IsActive||msg.hwnd!=new WindowInteropHelper(this).Handle||
@@ -147,7 +176,7 @@ public partial class Main:Window {
             Assign(editing,e.Key==Key.System?e.SystemKey:e.Key==Key.ImeProcessed?e.ImeProcessedKey:e.Key);return;
         }
         if(e.Key==Key.F6&&!Active)Begin(false);
-        if(player!=null&&KeyMap.Virtual(e.Key)==KeyMap.StopKey(opt.Keys))player.Stop=true;
+        if(player!=null&&KeyMap.Virtual(e.Key)==KeyMap.StopKey(opt.Current))player.Stop=true;
         if(e.Key==Key.O&&Keyboard.Modifiers==ModifierKeys.Control)Browse();
         if(e.Key==Key.Enter&&e.OriginalSource is TextBox){Adjust(0,0);Keyboard.ClearFocus();}
     }
@@ -196,7 +225,7 @@ public partial class Main:Window {
         editing=-1;Adjust(0,0);
         if(!preview&&!opt.Manual&&!Setup.Installed(opt.Root)&&!linked){Status.Text="UMM에 Cadence Link를 추가하세요.";return;}
         if(seek>=map.Length)seek=0;
-        player=new(){Preview=preview,Manual=opt.Manual,Offset=preview?0:opt.Offset,Seek=preview?seek:0,Keys=opt.Keys.ToArray(),Rate=map.Pitch*opt.Speed,Limit=opt.Limit,Snow=opt.Snow,Chart=map};
+        player=new(){Preview=preview,Manual=opt.Manual,Offset=preview?0:opt.Offset,Seek=preview?seek:0,Keys=opt.Current.ToArray(),Rate=map.Pitch*opt.Speed,Limit=opt.Limit,Mode=opt.Mode,LengthFactor=opt.LengthFactor,Snow=opt.Snow,Chart=map};
         player.Start();Refresh();
     }
     void Refresh(){
@@ -204,14 +233,16 @@ public partial class Main:Window {
         Select(Jipper,!opt.Snow);Select(Snow,opt.Snow);Select(Manual,opt.Manual);Select(Auto,!opt.Manual);
         Credit.Visibility=opt.Credit?Visibility.Visible:Visibility.Collapsed;
         UpdatePlugin();
+        ModeButton.Content=Modes[(int)opt.Mode]+"  ▾";
+        LengthButton.Content=$"길이 ×{opt.LengthFactor}  ▾";
         KeysCount.Text=opt.Limit.ToString();
-        foreach(var c in new Control[]{Jipper,Snow,Auto,Manual,Less,More,Minus,Plus,Faster,Slower,Delay,Speed,Open,Plugin,Prefs})c.IsEnabled=!Active&&!busy;
+        foreach(var c in new Control[]{Jipper,Snow,ModeButton,LengthButton,Auto,Manual,Less,More,Minus,Plus,Faster,Slower,Delay,Speed,Open,Plugin,Prefs})c.IsEnabled=!Active&&!busy;
         Start.IsEnabled=map!=null&&!busy;Preview.IsEnabled=Start.IsEnabled&&!Active;
         Start.Content=Active?"정지    "+StopLabel:"연주 대기    F6";Start.Background=Active?rose:amber;
         Start.ToolTip="연주 대기 F6   ·   정지 "+StopLabel;
         for(int j=0;j<16;j++){
             var b=keycaps[j];
-            string label=KeyMap.Label(opt.Keys[j]);
+            string label=KeyMap.Label(opt.Current[j]);
             b.Content=editing==j?"…":new Viewbox{StretchDirection=StretchDirection.DownOnly,Child=new TextBlock{Text=label,FontSize=18}};
             b.ToolTip=label+"   ·   클릭 후 새 키 입력   ·   우클릭으로 선택";
             System.Windows.Automation.AutomationProperties.SetName(b,label);
@@ -245,7 +276,7 @@ public partial class Main:Window {
         var p=player;
         Status.Text=p.State;
         for(int i=0;i<16;i++){
-            bool light=Player.Now-p.Lights[i]<85;
+            bool light=Volatile.Read(ref p.Pressed[i]);
             keycaps[i].Background=light?(i<8?amber:mint):(i<8?left:right);
             keycaps[i].Foreground=light?ink:i<8?amber:mint;
         }
