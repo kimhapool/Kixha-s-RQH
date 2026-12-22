@@ -114,8 +114,8 @@ fn song_acts(t: &Track, logged_in: bool, disliked: bool, file: SongFile) -> Vec<
     let mut out = Vec::new();
     if logged_in {
         out.push((Act::Dislike, if disliked { crate::tr!("ui-remove-dislike") } else { crate::tr!("ui-dislike-song") }, icon::THUMBS_DOWN));
-        out.push((Act::AddToPlaylist, crate::tr!("ui-add-playlist"), icon::LIST_PLUS));
     }
+    out.push((Act::AddToPlaylist, crate::tr!("ui-add-playlist"), icon::LIST_PLUS));
     out.push((Act::CopyLink, crate::tr!("ui-copy-link"), icon::LINK));
     match file {
         SongFile::None => out.push((Act::Download, crate::tr!("settings-download"), icon::DOWNLOAD)),
@@ -140,7 +140,7 @@ fn song_acts(t: &Track, logged_in: bool, disliked: bool, file: SongFile) -> Vec<
 fn song_action(act: Act, t: Track, logged_in: bool, disliked: bool, file: SongFile) -> Option<Action> {
     Some(match act {
         // Each one's own handler tells signed out apart too; this keeps to what's listed.
-        Act::AddToPlaylist if logged_in => Action::AddToPlaylist(vec![t]),
+        Act::AddToPlaylist => Action::AddToPlaylist(vec![t]),
         Act::Dislike if logged_in && disliked => Action::RemoveDislike(t.id),
         Act::Dislike if logged_in => Action::Dislike(t),
         Act::CopyLink => Action::Share(Target::Song(t)),
@@ -285,6 +285,7 @@ fn entries(app: &App) -> Vec<Entry> {
     let cards = app.library.as_ref().map(|l| l.playlists.as_slice()).or(app.sidebar_cache.as_deref()).unwrap_or_default();
     // Pinned first, as in the sidebar.
     let lists: Vec<_> = super::collections::pinned_first(&app.pinned, cards, 0..cards.len()).into_iter().map(|i| &cards[i]).filter(|c| !matches!(c.target, Target::Song(_))).collect();
+    let lists:Vec<_>=app.device.cards.iter().chain(lists).collect();
     for c in &lists {
         add(Group::Playlists, Command::Open(c.target.clone()), &c.title, "", icon::LIST_MUSIC);
     }
@@ -324,9 +325,7 @@ fn entries(app: &App) -> Vec<Entry> {
     };
     add(Group::Actions, act(Act::Jam), jam, "", icon::USERS);
     add(Group::Actions, act(Act::Recognize), crate::tr!("recognize-song"), crate::tr!("recognize-experimental"), icon::HEADPHONES);
-    if app.logged_in {
-        add(Group::Actions, act(Act::NewPlaylist), crate::tr!("ui-new-playlist"), "", icon::LIST_PLUS);
-    }
+    add(Group::Actions, act(Act::NewPlaylist), crate::tr!("ui-new-playlist"), "", icon::LIST_PLUS);
     // The playlists' covers, as in the sidebar.
     for (e, c) in out.iter_mut().filter(|e| e.group == Group::Playlists).zip(lists) {
         e.cover = c.thumbs.clone();
@@ -998,15 +997,15 @@ mod tests {
     }
 
     #[test]
-    fn rating_and_playlists_are_for_signed_in_only() {
+    fn rating_requires_an_account_but_playlists_also_work_locally() {
         let t = song("dQw4w9WgXcQ", Some("MPREb_album"), Some("UCartist"));
         let signed_out = acts(&t, false, false, SongFile::None);
-        assert!(!signed_out.contains(&Act::Dislike) && !signed_out.contains(&Act::AddToPlaylist), "listed signed out");
+        assert!(!signed_out.contains(&Act::Dislike) && signed_out.contains(&Act::AddToPlaylist), "device playlists remain available");
         assert!(signed_out.contains(&Act::CopyLink) && signed_out.contains(&Act::Radio) && signed_out.contains(&Act::Download));
         // And run signed out (signed out since it opened), they do nothing.
         assert!(song_action(Act::Dislike, t.clone(), false, false, SongFile::None).is_none());
         assert!(song_action(Act::Dislike, t.clone(), false, true, SongFile::None).is_none());
-        assert!(song_action(Act::AddToPlaylist, t, false, false, SongFile::None).is_none());
+        assert!(song_action(Act::AddToPlaylist, t, false, false, SongFile::None).is_some());
     }
 
     #[test]

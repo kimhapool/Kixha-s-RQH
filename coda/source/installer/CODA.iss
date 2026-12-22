@@ -1,4 +1,4 @@
-#define Version "0.5.1"
+#define Version "0.6.0"
 [Setup]
 AppId={{1602340D-1ABB-4AB1-8B7A-49F7DCD83E02}
 AppName=CODA

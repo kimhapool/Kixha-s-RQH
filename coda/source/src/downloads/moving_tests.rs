@@ -568,7 +568,8 @@ fn every_song_can_be_read_all_through_a_move() {
 fn link(at: &Path, to: &Path) {
     #[cfg(windows)]
     {
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
+        use std::os::windows::process::CommandExt;
+        let made = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
         assert!(made.status.success(), "{made:?}");
     }
     #[cfg(unix)]

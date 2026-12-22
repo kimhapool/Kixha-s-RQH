@@ -2193,7 +2193,9 @@ impl Backend {
                     // Fetch the whole list even when the page is still filling or hiding rows.
                     // Signed in as someone else meanwhile: neither this account's list nor
                     // its error, nor the toast once saved, belongs to the other one.
-                    let playlist = crate::playlist_export::fetch(api, &id, me, epoch).await;
+                    let playlist = if crate::ui::device::local(&id) {
+                        crate::ui::device::export(self.data_dir(),&id)
+                    } else { crate::playlist_export::fetch(api, &id, me, epoch).await };
                     if api.epoch() != epoch {
                         return Ok(None);
                     }

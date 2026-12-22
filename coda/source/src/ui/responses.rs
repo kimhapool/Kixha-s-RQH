@@ -1349,6 +1349,7 @@ impl App {
         self.lists.clear();
         self.lists.edits = Default::default();
         self.liked.clear();
+        self.sync_device_hearts();
         // The playlists kept downloaded are the last account's (or channel's), maybe its
         // private ones: they aren't loaded for this one. What's downloaded stays.
         self.kept_downloaded.clear();

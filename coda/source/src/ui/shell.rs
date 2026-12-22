@@ -802,34 +802,12 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
     let list_h = (ui.available_height() - bottom_h).max(0.0);
     let bars = if t > 0.0 { egui::scroll_area::ScrollBarVisibility::AlwaysHidden } else { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded };
     ui.allocate_ui(vec2(ui.available_width(), list_h), |ui| {
-        if !app.logged_in {
-            // The Library page asks itself (all but Downloads, which needs no account): two
-            // prompts side by side would be one too many.
-            if matches!(&p, Page::Library(tab) if *tab != LibTab::Downloads) {
-                return;
+        if !app.logged_in && !collapsed && list_h>124.0 {
+            if widgets::pill(ui, crate::tr!("nav-sign-in"), Some(icon::CIRCLE_USER), false)
+                .on_hover_text(crate::tr!("nav-sign-in-playlists")).clicked() {
+                app.start_sign_in(ui.ctx());
             }
-            // In a low window it scrolls, as the playlists do, rather than run under Settings: no
-            // taller than the room left (a scroll area is 64 pt at least, unless told otherwise).
-            // The note and the rail's icon scroll apart: the note's offset would clip the icon.
-            egui::ScrollArea::vertical().id_salt(("sidebar-sign-in", t < 0.5)).auto_shrink(false).min_scrolled_height(0.0).scroll_bar_visibility(bars).show(ui, |ui| {
-                // Too wide to squeeze: cross-fade the message and the rail's icon.
-                if t < 0.5 {
-                    ui.multiply_opacity(1.0 - 2.0 * t);
-                    widgets::note(ui, crate::tr!("nav-sign-in-playlists"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());
-                    ui.add_space(8.0);
-                    if widgets::pill(ui, crate::tr!("nav-sign-in"), Some(icon::CIRCLE_USER), false).clicked() {
-                        app.start_sign_in(ui.ctx());
-                    }
-                } else {
-                    ui.multiply_opacity(2.0 * t - 1.0);
-                    nav(ui, icon::CIRCLE_USER, crate::tr!("nav-sign-in"), Page::Settings, false, &mut go_to);
-                    if go_to.is_some() {
-                        app.settings_tab = super::pages::SettingsTab::Account;
-                        app.settings_page = true;
-                    }
-                }
-            });
-            return;
+            ui.add_space(12.0);
         }
         // No room for the heading either: nothing, rather than a heading under Settings.
         if list_h < 20.0 * (1.0 - t) + ui.spacing().item_spacing.y {
@@ -838,13 +816,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         // The heading folds away with the labels.
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
         if a > 0.0 {
-            let label = match item.playlists_label.as_str() {
+            let label = if !app.logged_in {crate::tr!("device-lists").to_owned()} else {match item.playlists_label.as_str() {
                 "" | "PLAYLISTS" => crate::tr!("nav-playlists").to_uppercase(),
                 "Playlists" => crate::tr!("nav-playlists").to_owned(),
                 custom => custom.to_owned(),
-            };
+            }};
             ui.painter().text(head.left_top(), Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
-            if item.playlists_plus && !collapsed {
+            if (item.playlists_plus || !app.logged_in) && !collapsed {
                 let plus = Rect::from_center_size(pos2(head.right() - 10.0, head.top() + 7.0), Vec2::splat(22.0));
                 let resp = named(ui.interact(plus, ui.scope_id().with("new-playlist"), Sense::click()), crate::tr!("ui-new-playlist")).on_hover_text(crate::tr!("ui-new-playlist")).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let color = if resp.hovered() { theme::text() } else { theme::text_faint() };
@@ -859,7 +837,8 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         // No taller than the room left, however low the window.
         egui::ScrollArea::vertical().id_salt("sidebar-pl").auto_shrink(false).min_scrolled_height(0.0).scroll_bar_visibility(bars).show(ui, |ui| {
             // Last launch's list until the library arrives.
-            let Some(playlists) = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()) else {
+            let cloud=app.library.as_ref().map(|l|&l.playlists).or(app.sidebar_cache.as_ref()).filter(|_|app.logged_in);
+            let Some(playlists)=cloud.or_else(||(!app.logged_in).then_some(&app.device.cards)) else {
                 // The spinner animates every frame: give up on a request that never answered.
                 if app.library_requested.elapsed() < std::time::Duration::from_secs(20) {
                     ui.horizontal(|ui| {
@@ -887,7 +866,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                let takes = matches!(&c.target, Target::Playlist(id) if id.starts_with("PL") || id == "LM");
+                let takes = matches!(&c.target, Target::Playlist(id) if id.starts_with("PL") || id == "LM" || super::device::local(id));
                 let over = if takes { row_drag::target(ui, &mut app.row_drag, rect) } else { None };
                 if let (Some(row_drag::Over::Dropped(t)), Target::Playlist(id)) = (&over, &c.target) {
                     dropped = Some((id.clone(), t.clone()));
@@ -920,6 +899,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                 // Right-click: the menu a playlist's card has.
                 resp.context_menu(|ui| widgets::card_menu_contents(ui, c, false, Some(widgets::Side { pinned, hidden: false }), &mut app.actions));
                 paint_cover(ui, img, &c.thumbs, theme::thumb_radius(), 1.0);
+                if c.thumbs.is_empty() && let Target::Playlist(id)=&c.target && super::device::local(id){
+                    icon_at(ui,img.center(),if id==super::device::LIKES{icon::HEART}else{icon::LIST_MUSIC},20.,accent);
+                }
                 // Its play button's scrim, under the downloaded veil and the pin so both stay
                 // readable; the triangle rides on top of them.
                 if play_on > 0.0 {
@@ -3154,8 +3136,8 @@ pub fn queue_drawer(app: &mut App, ui: &mut Ui) {
                 if app.queue.entries.len() > usize::from(app.queue.index.is_some()) && icon_button(ui, icon::TRASH_2, 15.0, crate::tr!("ui-clear-queue"), false).clicked() {
                     app.actions.push(Action::QueueClear);
                 }
-                // Left of Clear queue, signed in: all of it into a new playlist or one of yours.
-                if app.logged_in && !app.queue.entries.is_empty() && icon_button(ui, icon::LIST_PLUS, 15.0, crate::tr!("ui-save-queue"), false).clicked() {
+                // Left of Clear queue: all of it into a new playlist or one of yours.
+                if !app.queue.entries.is_empty() && icon_button(ui, icon::LIST_PLUS, 15.0, crate::tr!("ui-save-queue"), false).clicked() {
                     app.actions.push(Action::AddToPlaylist(app.queue.songs_once()));
                 }
             }
@@ -3385,12 +3367,8 @@ fn pick_bar(app: &mut App, ctx: &egui::Context, area: Rect, salt: &str) {
                     });
                 });
         });
-    // What the picks were for: with them gone, picking is done. Signed out, adding them to a
-    // playlist only asks to sign in, so they stay picked.
     if !acts.is_empty() {
-        if app.logged_in || !matches!(acts[..], [Action::AddToPlaylist(_)]) {
-            app.queue.sel.clear();
-        }
+        app.queue.sel.clear();
         app.actions.extend(acts);
     }
 }

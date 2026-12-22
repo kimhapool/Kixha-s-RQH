@@ -2,7 +2,7 @@
 
 ui-try-again = 다시 시도해보세요
 ui-new-playlist = 새로운 재생목록
-ui-play = 플레이
+ui-play = 재생
 ui-pause = 일시정지
 ui-previous = 이전
 ui-next = 다음

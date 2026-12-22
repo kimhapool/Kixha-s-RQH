@@ -566,7 +566,7 @@ fn select_pill(ui: &mut Ui, sel: &mut Selection, page: &Page) {
 fn selectable<'a>(app: &'a App, page: &Page) -> Option<(&'a [Track], bool)> {
     match page {
         Page::Album(id) | Page::Playlist(id) => {
-            app.opened(id).map(|o| &o.c).map(|c| (c.tracks.as_slice(), app.logged_in && c.owned && !c.is_album))
+            app.opened(id).map(|o| &o.c).map(|c| (c.tracks.as_slice(), (app.logged_in || super::device::local(id)) && c.owned && !c.is_album))
         }
         Page::Library(LibTab::Songs) => app.opened(super::LIKED_MUSIC).map(|o| (o.c.tracks.as_slice(), false)),
         Page::Library(LibTab::Saved) => app.opened(super::LIBRARY_SONGS).map(|o| (o.c.tracks.as_slice(), false)),
@@ -1584,7 +1584,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let downloaded = all_downloaded(app, id);
     let run = app.download_runs.iter().find(|r| r.key == id).map(|r| (r.done, r.total, r.cancelled));
     // A playlist can be kept downloaded, signed in; an album doesn't change, so its Download is enough.
-    let kept = app.lists.get(id).filter(|o| app.logged_in && !o.c.is_album && !crate::ytm::library_artist(id)).map(|_| app.wants_downloaded(id));
+    let kept = app.lists.get(id).filter(|o| app.logged_in && !super::device::local(id) && !o.c.is_album && !crate::ytm::library_artist(id)).map(|_| app.wants_downloaded(id));
     let Some(o) = app.lists.get(id) else { return };
     // Sorted once all of it is here: until then it plays as it arrives.
     app.find.hold(&app.page, !o.complete);
@@ -1594,7 +1594,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let sorting = app.sorting.contains_key(id);
     let busy = sorting || app.lists.loading(id) || app.lists.moving(id);
     // Kept in sync with a Spotify playlist: said by its title.
-    let synced = if c.owned && !c.is_album { app.transfer.row_for_playlist(id, &app.backend.api()) } else { None };
+    let synced = if c.owned && !c.is_album && !super::device::local(id) { app.transfer.row_for_playlist(id, &app.backend.api()) } else { None };
     let acts = &mut app.actions;
     let tracks = &c.tracks;
     let is_album = c.is_album;
@@ -1619,7 +1619,8 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     }
     ui.add_space(18.0);
     // Your own playlist's cover opens Edit playlist, where its picture changes too.
-    let editable = app.logged_in && !is_album && c.owned && !matches!(id, "LM" | "SE");
+    let local=super::device::local(id);
+    let editable = (app.logged_in || local) && !is_album && c.owned && !matches!(id,"LM"|"SE"|super::device::LIKES);
     let preview = is_album && !c.thumbs.is_empty();
     ui.horizontal_top(|ui| {
         let (img, img_resp) = ui.allocate_exact_size(Vec2::splat(232.0), if editable || preview { Sense::click() } else { Sense::hover() });
@@ -1677,8 +1678,9 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 ui.label(RichText::new(&c.title).font(theme::weighted(look.app.header_title_weight, look.app.header_title_px)).color(theme::text()));
                 ui.add_space(2.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-                widgets::linked_text(ui, r.min, &c.byline(), &c.artists, theme::regular(15.0), theme::text_dim(), r.width(), acts);
                 let total_seconds: u64 = tracks.iter().filter_map(|t| t.duration).map(u64::from).sum();
+                let byline = if local && total_seconds > 0 { c.subtitle.clone() } else { c.byline() };
+                widgets::linked_text(ui, r.min, &byline, &c.artists, theme::regular(15.0), theme::text_dim(), r.width(), acts);
                 if total_seconds > 0 {
                     ui.label(
                         RichText::new(format!("{} • {}", c.item_count(tracks.len() as u64), collection_duration(total_seconds))).font(theme::regular(13.5)).color(theme::text_faint()),
@@ -1710,7 +1712,17 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                 ui.allocate_ui_with_layout(vec2(width, 38.0), egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
                     let target = if is_album { Target::Album(id.to_owned()) } else { Target::Playlist(id.to_owned()) };
-                    play_pill(ui, acts, &target, || (!tracks.is_empty()).then(|| play_all(find, page, tracks)));
+                    if local && tracks.is_empty(){
+                        if pill(ui,tr!("device-search"),Some(icon::SEARCH),true).clicked(){app.search_refocus=true;}
+                    }else{
+                        play_pill(ui, acts, &target, || (!tracks.is_empty()).then(|| play_all(find, page, tracks)));
+                    }
+                    if local && app.queue.index.is_some() && pill(ui,tr!("device-current"),Some(icon::LIST_PLUS),false).clicked(){
+                        acts.push(Action::DeviceCurrent(id.to_owned()));
+                    }
+                    if !local && !tracks.is_empty() && o.complete && !c.is_show() && pill(ui,tr!("device-copy"),Some(icon::LIST_PLUS),false).clicked(){
+                        acts.push(Action::CopyDevice(c.title.clone(), tracks.clone()));
+                    }
                     // Played partway and left for something else: on from the song it got
                     // to. Not from its first, which is Play's.
                     if !is_album
@@ -1720,7 +1732,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     {
                         acts.push(Action::Play(tracks.clone(), i));
                     }
-                    if pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() && !tracks.is_empty() {
+                    if !tracks.is_empty() && pill(ui, crate::tr!("ui-shuffle"), Some(icon::SHUFFLE), false).clicked() {
                         acts.push(Action::Shuffle(tracks.clone()));
                     }
                     if let Some(first) = tracks.first()
@@ -1733,7 +1745,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                     // Liked Music, Episodes for later and an artist's songs in the library are the
                     // account's own lists: they can't be saved, removed, edited or deleted.
                     let auto = matches!(id, "LM" | "SE") || crate::ytm::library_artist(id);
-                    if app.logged_in && !auto {
+                    if app.logged_in && !local && !auto {
                         let saved = app.library.as_ref().is_some_and(|l| {
                             let cards = if is_album { &l.albums } else { &l.playlists };
                             cards.iter().any(|card| card.target == target)
@@ -1760,7 +1772,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         acts.push(Action::DownloadMany(Some(target.clone()), c.title.clone(), o.complete.then(|| tracks.clone())));
                     }
                     // Only your own playlists can be edited or deleted (mixes and others' playlists can't).
-                    let own = app.logged_in && !auto && !is_album && c.owned;
+                    let own = (app.logged_in || local) && !auto && !is_album && c.owned && id!=super::device::LIKES;
                     // In the sidebar (a playlist in the library), or left out of it.
                     let in_sidebar = !is_album && app.library.as_ref().is_some_and(|l| l.playlists.iter().any(|card| card.target == target));
                     let hidden = in_sidebar.then(|| app.hidden.iter().any(|h| h == id));
@@ -1806,7 +1818,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         }
                         if own {
                             if widgets::menu_action(ui, Some(icon::SETTINGS), crate::tr!("ui-edit")) { acts.push(Action::EditPlaylist); }
-                            if widgets::menu_action(ui, Some(icon::USERS), crate::tr!("ui-collaborate")) { acts.push(Action::Collaborate); }
+                            if !local && widgets::menu_action(ui, Some(icon::USERS), crate::tr!("ui-collaborate")) { acts.push(Action::Collaborate); }
                             if widgets::menu_action(ui, Some(icon::TRASH_2), crate::tr!("ui-delete")) { acts.push(Action::DeletePlaylist); }
                         }
                     });
@@ -1823,10 +1835,10 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     });
     ui.add_space(26.0);
     let number = |i: usize, t: &Track| is_album.then(|| t.track_nr.map_or(i + 1, |n| n as usize));
-    let own = app.logged_in && c.owned && !is_album;
+    let own = (app.logged_in || local) && c.owned && !is_album;
     // Only with all of it here and no load that would bring the old order back.
     // And in the custom order, not one of YouTube Music's sorts.
-    let suggest = own && o.complete && !matches!(id, "LM" | "SE");
+    let suggest = !local && own && o.complete && !matches!(id, "LM" | "SE");
     let movable = own && o.complete && !app.lists.loading(id) && !matches!(id, "LM" | "SE") && c.sorts.iter().all(|s| !s.on || s.manual);
     list(ui, &rows, &app.liked, tracks, !is_album, number, ListCtx { sel: &mut app.selection, find: &app.find, drag: &mut app.row_drag, movable, page: &app.page, own, album: is_album.then_some(c) }, acts);
     if more {
@@ -2147,7 +2159,8 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let podcasts = app.show_podcasts;
-        for t in LibTab::ALL.into_iter().filter(|t| podcasts || *t != LibTab::Podcasts) {
+        let signed_in = app.logged_in;
+        for t in LibTab::ALL.into_iter().filter(|t| (podcasts || *t != LibTab::Podcasts) && (signed_in || matches!(t,LibTab::Playlists|LibTab::Songs|LibTab::Downloads))) {
             if chip(ui, t.label(), tab == t).clicked() {
                 // Tabs swap in place (no history entry); the current one refreshes.
                 if tab == t {
@@ -2161,6 +2174,29 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
     });
     ui.add_space(12.0);
     // Downloads are on this computer; the rest is the account's.
+    if !app.logged_in && tab==LibTab::Songs {
+        if app.device.unavailable {ui.label(tr!("device-error"));}else{collection(app,ui,super::device::LIKES,now);}
+        return;
+    }
+    if tab==LibTab::Playlists {
+        ui.horizontal_wrapped(|ui|{
+            if pill(ui,tr!("device-new"),Some(icon::LIST_PLUS),true).clicked(){app.actions.push(Action::NewDevice(vec![]));}
+            if !app.queue.entries.is_empty() && pill(ui,tr!("device-queue"),Some(icon::LIST_MUSIC),false).clicked(){
+                app.actions.push(Action::NewDevice(app.queue.entries.iter().map(|e|e.track.clone()).collect()));
+            }
+        });
+        if app.device.unavailable {ui.label(tr!("device-error"));}
+        ui.add_space(16.);
+        ui.horizontal_wrapped(|ui|{
+            ui.spacing_mut().item_spacing=vec2(20.,22.);
+            for c in &app.device.cards{
+                ui.push_id(format!("device-{:?}",c.target),|ui|card(ui,c,CARD,false,None,&mut app.actions));
+            }
+        });
+        if !app.logged_in {return;}
+        ui.add_space(22.);
+        ui.label(RichText::new(tr!("device-cloud")).font(theme::bold(19.)));
+    }
     if !app.logged_in && tab != LibTab::Downloads {
         ui.add_space(10.0);
         widgets::note(ui, crate::tr!("nav-library-sign-in"), egui::TextStyle::Body.resolve(ui.style()), theme::text_dim());

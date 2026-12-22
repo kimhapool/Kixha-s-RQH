@@ -818,6 +818,19 @@ fn controls(app: &mut App, ui: &mut Ui, r: Rect, t: &Track, ink: Ink, liked: boo
             app.actions.push(Action::Like(t.clone(), !liked));
         }
     }
+    if !compact
+        && glyph(
+            ui,
+            heart + vec2(86., 0.),
+            icon::LIST_PLUS,
+            20.,
+            tr!("ui-add-playlist"),
+            ink.fg,
+        )
+        .clicked()
+    {
+        app.actions.push(Action::AddToPlaylist(vec![t.clone()]));
+    }
     let more = dots(
         ui,
         heart + vec2(if compact { 0. } else { 44. }, 0.),
@@ -898,6 +911,12 @@ fn drawer(app: &mut App, ui: &mut Ui, r: Rect, ink: Ink, now: f64) {
     }
     let more = dots(ui, pos2(rect.right() - 14., y), "queue-more", ink.sub);
     w::menu_popup(&more).show(|ui| {
+        if ui.button(tr!("device-queue")).clicked() {
+            app.actions.push(Action::NewDevice(
+                app.queue.entries.iter().map(|e| e.track.clone()).collect(),
+            ));
+            ui.close();
+        }
         if ui.button(tr!("coda-tools")).clicked() {
             app.np_tab = NpTab::UpNext;
             app.coda.edit = true;

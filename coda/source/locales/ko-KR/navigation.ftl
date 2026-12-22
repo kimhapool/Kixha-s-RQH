@@ -15,7 +15,7 @@ nav-listen-together = 함께 들어보세요
 nav-expand-sidebar = 사이드바 확장
 nav-resize-sidebar = 사이드바 크기 조절
 nav-sign-in = 로그인
-nav-sign-in-playlists = 재생 목록을 보려면 로그인하세요.
+nav-sign-in-playlists = YouTube Music 계정의 재생목록 보기
 nav-playlists-failed = 재생목록을 로드할 수 없습니다.
 nav-load-failed = 이 페이지를 로드할 수 없습니다.
 # Heading over the page while YouTube Music can't be reached.

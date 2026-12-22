@@ -1266,7 +1266,12 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(look.card_stroke)), egui::StrokeKind::Inside);
     }
     let zoom = 1.0 + cl.image_zoom * h * theme::hover_k();
-    if wide {
+    if c.thumbs.is_empty() && let Target::Playlist(id) = &c.target && super::device::local(id) {
+        let liked = id == super::device::LIKES;
+        let color = if liked { Color32::from_rgb(120, 154, 233) } else { Color32::from_rgb(108, 187, 200) };
+        ui.painter().rect_filled(img, radius, theme::with_alpha(color, 0.19));
+        icon_at(ui, img.center(), if liked { icon::HEART } else { icon::LIST_MUSIC }, img.height() * 0.29, color);
+    } else if wide {
         paint_cover_wide(ui, img, &c.thumbs, radius, zoom);
     } else {
         paint_cover(ui, img, &c.thumbs, radius, zoom);

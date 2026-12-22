@@ -15,7 +15,7 @@ nav-listen-together = Listen together
 nav-expand-sidebar = Expand sidebar
 nav-resize-sidebar = Resize sidebar
 nav-sign-in = Sign in
-nav-sign-in-playlists = Sign in to see your playlists
+nav-sign-in-playlists = Sign in to view your YouTube Music playlists
 nav-playlists-failed = Couldn't load your playlists
 nav-load-failed = Couldn't load this page
 # Heading over the page while YouTube Music can't be reached.
@@ -69,7 +69,7 @@ nav-albums-singles = Albums & singles
 nav-from-library = From your library
 nav-featured-on = Featured on
 nav-similar-artists = Fans might also like
-nav-library-sign-in = Sign in to see your playlists, liked songs and history.
+nav-library-sign-in = Sign in to view your YouTube Music playlists, liked songs and history.
 nav-upload-music = Upload music
 nav-upload-drop = Or drop audio files anywhere on the window. MP3, M4A, FLAC, OGG and WMA.
 nav-no-uploads = No uploads yet

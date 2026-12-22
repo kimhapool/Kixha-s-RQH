@@ -1,5 +1,7 @@
 # Privacy
 
+CODA stores device playlists and guest likes in the profile's local playlists.sqlite3 database. It includes titles, descriptions, song metadata, artwork URLs and track order. These lists do not sync to an account. Like other local profile files, the database is not encrypted by CODA. Opening public playlists can also request the public track listing from www.youtube.com without an account. Listening and loading covers still contact the media providers below.
+
 Aeri has no accounts of its own and collects nothing about you. It only talks to the services below and to audio sources you add yourself, and only for the features that need them:
 
 - **YouTube Music and Google** (`music.youtube.com`, `youtube.com`, `youtubei.googleapis.com`, `googlevideo.com`, `googleusercontent.com`, `accounts.google.com`) for browsing, playback, likes, playlists, uploads and sign-in. Your sign-in cookie stays on your PC, in Credential Manager, Keychain or your keyring.

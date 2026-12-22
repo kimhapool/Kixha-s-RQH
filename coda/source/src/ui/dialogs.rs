@@ -250,11 +250,15 @@ impl App {
         }
         if let Some(Dialog::ConfirmDelete { id, title }) = &self.dialog {
             let (id, title) = (id.clone(), title.clone());
-            let body = crate::tr!("dialog-delete-playlist-body", title = title.as_str());
+            let body = if super::device::local(&id) {
+                crate::tr!("device-delete", title = title.as_str())
+            } else {
+                crate::tr!("dialog-delete-playlist-body", title = title.as_str())
+            };
             match confirm(ctx, crate::tr!("dialog-delete-playlist-title"), &body, crate::tr!("ui-delete"), crate::tr!("dialog-delete-playlist")) {
                 Some(true) => {
                     self.dialog = None;
-                    self.delete_soon(id);
+                    if super::device::local(&id){self.delete_device(&id);}else{self.delete_soon(id);}
                 }
                 Some(false) => self.dialog = None,
                 None => {}
@@ -320,6 +324,8 @@ impl App {
         }
         let mut done = false;
         let heading = match &dialog {
+            Dialog::PickPlaylist { .. } if self.device.picker=>crate::tr!("device-lists"),
+            Dialog::NewPlaylist { .. } if self.device.creating=>crate::tr!("device-new"),
             Dialog::PickPlaylist { .. } => crate::tr!("ui-add-playlist"),
             Dialog::NewPlaylist { .. } => crate::tr!("ui-new-playlist"),
             Dialog::EditPlaylist { .. } => crate::tr!("dialog-edit-playlist"),
@@ -372,14 +378,20 @@ impl App {
                 match &mut dialog {
                     Dialog::PickPlaylist { tracks, query, ticks } => {
                         if dialog_row(ui, None, Some(theme::icon::LIST_PLUS), crate::tr!("ui-new-playlist"), None) {
-                            self.actions.push(Action::NewPlaylist(tracks.clone()));
+                            self.actions.push(if self.device.picker { Action::NewDevice(tracks.clone()) }else{ Action::NewPlaylist(tracks.clone()) });
+                            done = true;
+                        }
+                        if !self.device.picker && dialog_row(ui,None,Some(theme::icon::LIST_MUSIC),crate::tr!("device-pick"),None) {
+                            self.actions.push(Action::PickDevice(tracks.clone()));
                             done = true;
                         }
                         ui.add_space(6.0);
                         pages::divider(ui);
                         ui.add_space(6.0);
                         let changed = search_field(ui, query, 38.0);
-                        let cards = self.playlists_to_add_to(query);
+                        let cards = if self.device.picker {
+                            self.device.cards.iter().filter(|c| query.trim().is_empty() || super::find::has_words(&c.title,query)).cloned().collect()
+                        } else {self.playlists_to_add_to(query)};
                         ui.add_space(6.0);
                         // A press that started before YouTube said which have the song was
                         // on a box that wasn't ticked yet: its release doesn't untick.
@@ -414,22 +426,25 @@ impl App {
                         let (ok, _, cancel) = dialog_buttons(ui, crate::tr!("ui-done"), None, true, accent);
                         if ok {
                             let (added, removed) = ticks.diff();
-                            self.commit_playlist_picks(tracks, added, removed);
-                            done = true;
+                            if self.device.picker {done=self.save_device(tracks,&added,&removed);}
+                            else {self.commit_playlist_picks(tracks,added,removed);done=true;}
                         }
                         done |= cancel;
                     }
                     Dialog::NewPlaylist { title, tracks } => {
+                        // The single-line editor consumes Enter while surrendering focus.
+                        let submit = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let focused = ui.memory(|m| m.focused());
                         let name = text_field(ui, crate::tr!("dialog-name"), title, false, crate::tr!("dialog-my-playlist"));
                         if ui.memory(|m| m.focused().is_none()) { name.request_focus(); }
                         ui.add_space(8.0);
-                        ui.label(egui::RichText::new(crate::tr!("dialog-private-desc")).font(theme::regular(12.5)).color(theme::text_faint()));
+                        if !self.device.creating {ui.label(egui::RichText::new(crate::tr!("dialog-private-desc")).font(theme::regular(12.5)).color(theme::text_faint()));}
                         ui.add_space(24.0);
-                        let enter = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let enter = submit && focused.is_none_or(|id| id == name.id);
                         let (ok, _, cancel) = dialog_buttons(ui, crate::tr!("ui-create"), None, !title.trim().is_empty(), accent);
                         if (ok || enter) && !title.trim().is_empty() {
-                            self.backend.request(Req::CreatePlaylist { title: title.trim().to_owned(), video_ids: tracks.iter().map(|t| t.id.clone()).collect() });
-                            done = true;
+                            if self.device.creating { done=self.create_device(title,tracks); }
+                            else {self.backend.request(Req::CreatePlaylist { title: title.trim().to_owned(), video_ids: tracks.iter().map(|t| t.id.clone()).collect() });done = true;}
                         }
                         done |= cancel;
                     }
@@ -449,7 +464,7 @@ impl App {
                             }
                             None => {}
                         }
-                        match cover_picker(ui, thumbs, cover.as_ref()) {
+                        if !super::device::local(id){ match cover_picker(ui, thumbs, cover.as_ref()) {
                             Some(CoverPick::Change) => self.pick_cover(ui.ctx(), id.clone()),
                             Some(CoverPick::Remove) => {
                                 if let Some(NewCover::Picked(old, _)) = cover.replace(NewCover::Removed) { ui.ctx().forget_image(&old); }
@@ -457,15 +472,15 @@ impl App {
                             None => {}
                         }
                         ui.add_space(16.0);
+                        }
                         text_field(ui, crate::tr!("dialog-name"), title, false, crate::tr!("dialog-playlist-name"));
                         ui.add_space(16.0);
                         text_field(ui, crate::tr!("dialog-description"), description, true, crate::tr!("dialog-optional-description"));
                         ui.add_space(16.0);
-                        field_label(ui, crate::tr!("dialog-visibility"));
-                        privacy_picker(ui, privacy);
+                        if !super::device::local(id){field_label(ui, crate::tr!("dialog-visibility"));privacy_picker(ui, privacy);}
                         ui.add_space(26.0);
                         let (ok, _, cancel) = dialog_buttons(ui, crate::tr!("settings-save"), None, !title.trim().is_empty(), accent);
-                        if ok {
+                        if ok && super::device::local(id){done=self.rename_device(id,title,description);}else if ok {
                             let cover = cover.as_ref().map(|c| match c {
                                 NewCover::Picked(_, jpeg) => CoverChange::Set(jpeg.to_vec()),
                                 NewCover::Removed => CoverChange::Remove,

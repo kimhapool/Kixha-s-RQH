@@ -713,6 +713,25 @@ impl Api {
         Ok(v)
     }
 
+    /// Public playlist metadata only, without account or cookies.
+    pub async fn public_playlist(&self, mut body: Value) -> anyhow::Result<Value> {
+        const ORIGIN: &str = "https://www.youtube.com";
+        const VERSION: &str = "2.20251120.01.00";
+        anyhow::ensure!(!self.unavailable.load(Relaxed), Unavailable);
+        self.wait_if_paused().await;
+        let locale = self.locale();
+        body["context"] = json!({ "client": { "clientName": "WEB", "clientVersion": VERSION, "hl": locale.hl, "gl": locale.gl } });
+        let response = crate::proxy::http()
+            .post(format!("{ORIGIN}/youtubei/v1/browse?prettyPrint=false"))
+            .header("User-Agent", webmusic::UA)
+            .header("Origin", ORIGIN)
+            .header("X-YouTube-Client-Name", "1")
+            .header("X-YouTube-Client-Version", VERSION)
+            .timeout(Duration::from_secs(12))
+            .json(&body).send().await.map_err(sent)?.error_for_status()?;
+        Ok(serde_json::from_str(&response.text().await?)?)
+    }
+
     /// POST `body` to youtube.com's `/youtubei/v1/<endpoint>` as the signed-in account, the
     /// way its web client does: for what only youtube.com answers.
     pub async fn call_youtube_signed_in(&self, endpoint: &str, mut body: Value) -> anyhow::Result<Value> {

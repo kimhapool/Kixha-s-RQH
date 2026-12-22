@@ -11,6 +11,8 @@ use crate::model::{Card, Chip, Link, Shelf, ShelfKind, Target, Thumb, Track};
 use crate::ytmapi::Api;
 use crate::webmusic::Session;
 
+mod public_playlist;
+
 pub struct HomePage {
     pub chips: Vec<Chip>,
     pub shelves: Vec<Shelf>,
@@ -1067,8 +1069,19 @@ pub async fn playlist_start_as(api: &Api, id: &str, account: Option<&Session>, a
     }
     // A podcast show's own page lists its episodes; a playlist's is "VL" and its id.
     let browse = if id.starts_with(SHOW_PREFIX) { id.to_owned() } else { format!("VL{id}") };
-    let v = api.call_with("browse", json!({ "browseId": browse }), account.filter(|_| auth)).await?;
-    let Some((mut pl, token, count)) = parse_playlist(&v, id) else {
+    let v = api.call_with("browse", json!({ "browseId": &browse }), account.filter(|_| auth)).await?;
+    let mut page = parse_playlist(&v, id);
+    // Guest Music responses can omit all or part of an otherwise public list.
+    // Keep Music's richer metadata whenever that page has the full selection.
+    if account.is_none() && public_playlist::eligible(id)
+        && page.as_ref().is_none_or(|(list, token, _)| token.is_none() && list.tracks.len() < 100)
+        && let Ok(web) = api.public_playlist(json!({ "browseId": browse })).await
+        && let Some(other) = public_playlist::first(&web, id)
+        && page.as_ref().is_none_or(|(list, _, _)| other.0.tracks.len() > list.tracks.len() || other.1.is_some())
+    {
+        page = Some(other);
+    }
+    let Some((mut pl, token, count)) = page else {
         // A session Google has revoked still gets answers, just signed-out ones.
         anyhow::ensure!(!(auth && account.is_some() && crate::ytmapi::logged_out(&v)), "Your YouTube sign-in has expired");
         if v["contents"].is_null() {
@@ -1131,6 +1144,12 @@ pub async fn playlist_more(api: &Api, token: &str, auth: bool) -> anyhow::Result
 
 /// Like [`playlist_more`], as `account` (`None`: anonymously).
 pub async fn playlist_more_as(api: &Api, token: &str, account: Option<&Session>) -> anyhow::Result<(Vec<Track>, Vec<Option<String>>, Option<String>)> {
+    if let Some(next) = public_playlist::continuation(token) {
+        let v = api.public_playlist(json!({ "continuation": next })).await?;
+        let page = public_playlist::more(&v)?;
+        anyhow::ensure!(page.2.as_deref() != Some(token), "repeated public playlist continuation");
+        return Ok(page);
+    }
     let v = api.call_with("browse", json!({ "continuation": token }), account).await?;
     // Taken for the end, a page of another shape would cut the list short.
     playlist_continuation(&v).ok_or_else(|| anyhow::anyhow!("a playlist page with no songs list"))

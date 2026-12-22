@@ -147,6 +147,7 @@ pub struct Page {
 
 #[derive(Default)]
 pub struct Lists {
+    device: HashMap<String, Opened>,
     /// Most recent first.
     opened: Vec<Opened>,
     /// Numbers the loads. Never reset, so an answer from before `clear` can't pass for a new one.
@@ -162,12 +163,15 @@ pub struct Lists {
 }
 
 impl Lists {
+    pub fn set_device(&mut self,collections:Vec<Collection>){
+        self.device=collections.into_iter().map(|c|(c.id.clone(),Opened{c,load:0,at:None,complete:true})).collect();
+    }
     pub fn get(&self, id: &str) -> Option<&Opened> {
-        self.opened.iter().find(|o| o.c.id == id)
+        self.device.get(id).or_else(||self.opened.iter().find(|o| o.c.id == id))
     }
 
     pub fn collection_mut(&mut self, id: &str) -> Option<&mut Collection> {
-        self.opened.iter_mut().find(|o| o.c.id == id).map(|o| &mut o.c)
+        self.device.get_mut(id).or_else(|| self.opened.iter_mut().find(|o| o.c.id == id)).map(|o| &mut o.c)
     }
 
     /// A load of it is under way.
@@ -191,6 +195,7 @@ impl Lists {
     /// Load an album or playlist, unless a load of it is under way. `changed`: if one is,
     /// it's loaded once more afterwards.
     pub fn load(&mut self, id: &str, album: bool, changed: bool) -> Option<Start> {
+        if super::device::local(id){return None;}
         if let Some(m) = self.moves.get_mut(id) {
             m.reload = true;
             if m.last_sent.elapsed() < MOVE_UNANSWERED {
@@ -248,6 +253,7 @@ impl Lists {
 
     /// Opening an album or playlist page: loaded unless a copy from the last few minutes is kept.
     pub fn visit(&mut self, id: &str, album: bool, now: Instant) -> Option<Start> {
+        if super::device::local(id){return None;}
         // One that didn't all come in is tried again right away.
         match self.get(id).filter(|o| o.complete).and_then(|o| o.at).map(|at| now.saturating_duration_since(at)) {
             Some(age) if age <= REFRESH_EVERY => {

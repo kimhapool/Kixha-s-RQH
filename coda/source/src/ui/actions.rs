@@ -122,6 +122,12 @@ impl App {
             Action::TogglePlay => self.toggle(),
             Action::TransferPick(t) => transfer::use_pick(self, t),
             // Kept already: at once. A playlist that isn't starts with its first page.
+            Action::DownloadMany(Some(Target::Playlist(id)), title, None) if super::device::local(&id)=>{
+                if let Some(o)=self.opened(&id){self.apply(Action::DownloadMany(None,title,Some(o.c.tracks.clone())));}
+            }
+            Action::PlayCollection(Target::Playlist(id),_) if super::device::local(&id) && self.opened(&id).is_none_or(|o|o.c.tracks.is_empty()) => {
+                self.go(Page::Playlist(id));self.toast(crate::tr!("device-empty"));
+            }
             Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),
             Action::PlayCollection(target, shuffle) => {
                 // Its answer plays it, and doesn't also queue it for a request of before that failed.
@@ -293,6 +299,8 @@ impl App {
                 self.clear_staged();
                 self.audio.send(crate::audio::AudioCmd::ClearNext);
             }
+            Action::Like(t,on) if !self.logged_in => self.device_like(&[t],on),
+            Action::LikeMany(tracks,on) if !self.logged_in => self.device_like(&tracks,on),
             Action::Like(t, false) => self.request_unlike(Unlike::Track(t)),
             Action::Like(t, true) => {
                 if !self.logged_in {
@@ -314,6 +322,11 @@ impl App {
                     return;
                 }
                 let Some(heard) = self.playing_track().cloned() else { return };
+                if !self.logged_in {
+                    let mut songs = vec![heard];
+                    if !like && let Some(video) = self.current() { songs.push(video.clone()); }
+                    return self.device_like(&songs, like);
+                }
                 let video = self.playing_as().and(self.current()).cloned();
                 // Liked again while its unlike waits: both come back as they were.
                 if like && [Some(&heard), video.as_ref()].into_iter().flatten().any(|t| self.unliking_soon(&t.id)) {
@@ -342,6 +355,7 @@ impl App {
                 self.ratings.confirm(&video_id, crate::ytm::SongRating::Indifferent);
                 self.backend.request(Req::RemoveRating { video_id, was_disliked: true });
             }
+            Action::RemoveLike(track) if !self.logged_in => self.device_like(&[track], false),
             Action::RemoveLike(track) => self.request_unlike(Unlike::Rating(track)),
             Action::Hide(id, hide) => {
                 // A hidden song staged to follow gapless is dropped (`sync_staged`).
@@ -397,7 +411,8 @@ impl App {
             }
             Action::KeepDownloaded(id, on) => self.keep_downloaded(&id, on),
             Action::AddToPlaylist(tracks) => {
-                if !self.logged_in { return self.toast(crate::tr!("status-sign-in-edit")); }
+                if !self.logged_in { return self.pick_device(tracks); }
+                self.device.picker=false;
                 // One song: YouTube Music says which playlists have it, to tick them.
                 let ticks = match &tracks[..] {
                     [t] => {
@@ -427,6 +442,9 @@ impl App {
                 }
             }
             Action::PlaylistMove { from, gap, id } => {
+                if let Some(list)=self.page_list().filter(|id|super::device::local(id)).map(str::to_owned){
+                    return self.device_move(&list,from,gap,&id);
+                }
                 // A load that started during the drag would answer with the old order.
                 if self.page_list().is_some_and(|p| self.lists.loading(p)) {
                     return self.toast(crate::tr!("status-playlist-loading"));
@@ -446,13 +464,29 @@ impl App {
                     None => self.toast(crate::tr!("status-playlist-reload")),
                 }
             }
+            Action::NewDevice(tracks) => self.new_device(tracks),
+            Action::CopyDevice(title, tracks) => {
+                self.device.creating = true;
+                self.dialog = Some(Dialog::NewPlaylist { title, tracks });
+            }
+            Action::PickDevice(tracks)=>self.pick_device(tracks),
+            Action::DeviceCurrent(id)=>{
+                if let Some(t)=self.current().cloned(){ self.save_device(&[t],&[id],&[]); }
+            }
+            Action::NewPlaylist(tracks) if !self.logged_in=>self.new_device(tracks),
             Action::NewPlaylist(tracks) => {
+                self.device.creating=false;
                 if self.logged_in { self.dialog = Some(Dialog::NewPlaylist { title: String::new(), tracks }); }
                 else { self.toast(crate::tr!("status-sign-in-create")); }
             }
             Action::SortPlaylist(id, actions) => {
                 self.sorting.insert(id.clone(), super::lists::SortWait::new(actions.clone()));
                 self.backend.request(Req::SortPlaylist { id, actions });
+            }
+            Action::EditPlaylist | Action::DeletePlaylist
+                if !self.logged_in && !self.page_list().is_some_and(super::device::local) =>
+            {
+                self.toast(crate::tr!("status-sign-in-edit"));
             }
             Action::EditPlaylist => {
                 // Not a picture picked for an Edit playlist that was closed since: a picker
@@ -555,6 +589,7 @@ impl App {
 
     /// Take `rows` (each with its `setVideoId`) out of kept playlist `playlist`.
     fn remove_playlist_rows(&mut self, playlist: String, rows: &[usize]) {
+        if super::device::local(&playlist){return self.device_remove(&playlist,rows);}
         let Some(c) = self.lists.collection_mut(&playlist) else { return };
         let items: Vec<(String, String)> = rows.iter().map(|&i| (c.tracks[i].id.clone(), c.set_ids[i].clone().unwrap_or_default())).collect();
         let taken = lists::taken(c, rows);
@@ -576,6 +611,7 @@ impl App {
         match &self.page {
             Page::Album(id) => Some(Target::Album(id.clone())),
             Page::Playlist(id) => Some(Target::Playlist(id.clone())),
+            Page::Library(LibTab::Songs) if !self.logged_in=>Some(Target::Playlist(super::device::LIKES.into())),
             Page::Library(LibTab::Songs) => Some(Target::Playlist(LIKED_MUSIC.into())),
             Page::Library(LibTab::Saved) => Some(Target::Playlist(LIBRARY_SONGS.into())),
             Page::Artist(id) => Some(Target::Artist(id.clone())),
@@ -1032,7 +1068,7 @@ fn next_pin(current: &crate::destination::Destination, a: Option<super::Pin>, b:
 pub(super) fn shareable(target: &Target) -> bool {
     match target {
         Target::Album(id) | Target::Artist(id) => !crate::ytm::uploaded(id),
-        Target::Playlist(id) => !crate::ytm::library_artist(id),
+        Target::Playlist(id) => !super::device::local(id) && !crate::ytm::library_artist(id),
         Target::Song(_) => true,
     }
 }

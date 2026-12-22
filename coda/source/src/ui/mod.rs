@@ -32,6 +32,7 @@ mod notes;
 mod presence;
 mod nowplaying;
 mod coda;
+pub(crate) mod device;
 mod offline_playlists;
 mod pace;
 mod pages;
@@ -198,7 +199,7 @@ fn start_choice(saved: &str) -> Page {
 fn start_page(choice: &Page, logged_in: bool, podcasts: bool) -> Page {
     match choice {
         Page::Library(LibTab::Podcasts) if !podcasts => Page::Home,
-        Page::Library(t) if !logged_in && *t != LibTab::Downloads => Page::Home,
+        Page::Library(t) if !logged_in && !matches!(t,LibTab::Downloads | LibTab::Playlists) => Page::Home,
         p => p.clone(),
     }
 }
@@ -345,6 +346,10 @@ pub enum Action {
     /// Keep a playlist downloaded (its songs, and those that join it), or stop.
     KeepDownloaded(String, bool),
     NewPlaylist(Vec<Track>),
+    NewDevice(Vec<Track>),
+    CopyDevice(String, Vec<Track>),
+    PickDevice(Vec<Track>),
+    DeviceCurrent(String),
     EditPlaylist,
     /// Save one of your playlist's sort orders to it: (playlist id, what to send).
     SortPlaylist(String, serde_json::Value),
@@ -1041,6 +1046,7 @@ pub struct App {
 
     // now playing
     coda: coda::State,
+    device: device::Device,
     np_open: bool,
     np_tab: NpTab,
     related: related::State,
@@ -1754,6 +1760,7 @@ impl App {
             wheel: wheel::Glide::default(),
             autoscroll: autoscroll::Autoscroll::default(),
             coda: coda::State::default(),
+            device: device::Device::default(),
             np_open: false,
             np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
             related: Default::default(),
@@ -1823,6 +1830,7 @@ impl App {
             zoom: 1.0,
             home_mood: false,
         };
+        app.reload_device();
         app.queue.hide_explicit = hide_explicit;
         app.find.hide_explicit = hide_explicit;
         app.find.sorts = get("list_sorts").and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
@@ -2026,7 +2034,15 @@ impl App {
     /// it is until the new data arrives. Unlike a visit, it also reloads a list kept from
     /// the last few minutes and the search already shown.
     fn refresh(&mut self) {
-        let liked_out = matches!(self.page, Page::Library(LibTab::Songs | LibTab::Saved)) && !self.logged_in;
+        if matches!(&self.page,Page::Playlist(id) if device::local(id)) || matches!(self.page,Page::Library(LibTab::Playlists)) {
+            self.reload_device();
+            if matches!(&self.page,Page::Playlist(id) if device::local(id)){return;}
+        }
+        if self.page == Page::Library(LibTab::Songs) && !self.logged_in {
+            self.reload_device();
+            return;
+        }
+        let liked_out = self.page == Page::Library(LibTab::Saved) && !self.logged_in;
         if let Some(id) = self.page_list().filter(|_| !liked_out).map(str::to_owned)
             && let Some(s) = self.lists.load(&id, matches!(self.page, Page::Album(_)), false)
         {
@@ -2069,6 +2085,9 @@ impl App {
     /// the cached copy meanwhile. Home doesn't: its feed stays until it's refreshed, and a
     /// visit asks for it only when it's due (`home_stale`).
     fn page_loaded(&mut self) {
+        if matches!(&self.page, Page::Playlist(id) if device::local(id) && self.opened(id).is_none()) {
+            self.page=Page::Library(LibTab::Playlists);
+        }
         self.offline_play_pending = None;
         self.page_changed = -1.0; // stamped with the frame time on the next pass
         // Its marker was over the page that went.
@@ -2221,6 +2240,7 @@ impl App {
     fn page_list(&self) -> Option<&str> {
         match &self.page {
             Page::Album(id) | Page::Playlist(id) => Some(id),
+            Page::Library(LibTab::Songs) if !self.logged_in => Some(device::LIKES),
             Page::Library(LibTab::Songs) => Some(LIKED_MUSIC),
             Page::Library(LibTab::Saved) => Some(LIBRARY_SONGS),
             _ => None,
@@ -4281,7 +4301,7 @@ mod start_page_tests {
         assert_eq!(start_choice("nowhere"), Page::Home);
         let lib = |t| Page::Library(t);
         assert_eq!(start_page(&lib(LibTab::Playlists), true, false), lib(LibTab::Playlists));
-        assert_eq!(start_page(&lib(LibTab::Playlists), false, false), Page::Home);
+        assert_eq!(start_page(&lib(LibTab::Playlists), false, false), lib(LibTab::Playlists));
         assert_eq!(start_page(&lib(LibTab::Downloads), false, false), lib(LibTab::Downloads));
         assert_eq!(start_page(&Page::Explore, false, false), Page::Explore);
         assert_eq!(start_page(&lib(LibTab::Podcasts), true, false), Page::Home);

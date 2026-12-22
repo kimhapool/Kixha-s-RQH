@@ -83,6 +83,7 @@ impl App {
     /// Music adds none if it has some already, and the listener is asked (issue #339).
     /// `done`: the Add to playlist dialog's Done adds them.
     pub(super) fn add_to_playlist(&mut self, playlist_id: String, tracks: &[Track], duplicates: Duplicates, done: bool) {
+        if super::device::local(&playlist_id){self.save_device(tracks,&[playlist_id],&[]);return;}
         self.lists.added(&playlist_id, tracks);
         self.sync_card_count(&playlist_id);
         // Kept downloaded: they're downloaded at once, as liked songs are. Turned on and not
@@ -307,7 +308,7 @@ impl App {
 
     /// Signed in, and not in someone else's jam: your own playlists can be changed.
     pub(super) fn editing(&self) -> bool {
-        self.logged_in && !self.jam.guest()
+        (self.logged_in || matches!(&self.queue_source,Some(Target::Playlist(id)) if super::device::local(id))) && !self.jam.guest()
     }
 
     /// The album or playlist on screen.
