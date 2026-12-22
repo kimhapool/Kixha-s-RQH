@@ -126,7 +126,7 @@ public class Player {
         var gameWindow=GetForegroundWindow();
         if(!Preview&&(!UnityWindow()||Foreground()!=pid)){State="창 전환으로 정지";return;}
         var notes=Chart.Notes;
-        var hits=m==null?Hands.Plan(notes,Snow,Rate,Limit,Mode,LengthFactor,Keys):Array.Empty<Hit>();
+        var hits=m==null?Hands.Plan(notes,Snow,Rate,Limit,Mode,LengthFactor,Keys,Chart.Path):Array.Empty<Hit>();
         Timeline=hits;
         double origin=Now,rate=Rate,zero=0;
         int index=0,epoch=-1;
@@ -164,7 +164,7 @@ public class Player {
                         if(ep!=m.ReadInt32(16))continue;
                         if(notes==null){State="다른 맵 · 입력 차단";Thread.Sleep(80);continue;}
                         zero=notes[0].Time;
-                        hits=Hands.Plan(notes,Snow,speed,Limit,Mode,LengthFactor,Keys);
+                        hits=Hands.Plan(notes,Snow,speed,Limit,Mode,LengthFactor,Keys,Chart.Path);
                         index=Array.FindIndex(hits,h=>h.Floor>current&&h.Time>=song-20);
                         if(index<0){Thread.Sleep(12);continue;}
                         Timeline=hits;Index=index;epoch=ep;started=true;
