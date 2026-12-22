@@ -1,11 +1,11 @@
-using BepInEx;
+using UnityModManagerNet;
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using UnityEngine;
 
-[BepInPlugin("dev.kixha.cadence.link","Cadence Link","1.0.0")]
-public unsafe class CadenceLink : BaseUnityPlugin
+
+
+public unsafe class CadenceLink
 {
     [DllImport("kernel32",CharSet=CharSet.Unicode)] static extern IntPtr CreateFileMapping(IntPtr file, IntPtr attr,uint protect,uint hi,uint size,string name);
     [DllImport("kernel32")] static extern IntPtr MapViewOfFile(IntPtr h,uint access,uint hi,uint lo,UIntPtr size);
@@ -19,16 +19,29 @@ public unsafe class CadenceLink : BaseUnityPlugin
     bool previous, warned;
     double last;
     scrFloor first;
-    void Awake(){
-        const uint bytes=128+250001*16;
-        handle=CreateFileMapping(new IntPtr(-1),IntPtr.Zero,4,0,bytes,@"Local\Cadence.V1."+GetCurrentProcessId());
-        if(handle!=IntPtr.Zero) p=(byte*)MapViewOfFile(handle,2,0,0,(UIntPtr)bytes);
-        if(p==null) Logger.LogError("Clock mapping unavailable");
+    UnityModManager.ModEntry entry;
+    public static bool Load(UnityModManager.ModEntry mod){
+        var clock=new CadenceLink{entry=mod};
+        mod.OnToggle=(_,enabled)=>{
+            if(enabled)clock.Open();else clock.Close();
+            return !enabled||clock.p!=null;
+        };
+        mod.OnLateUpdate=(_,dt)=>clock.LateUpdate();
+        mod.OnUnload=_=>{clock.Close();return true;};
+        return true;
     }
-    void OnDestroy(){
-        if(p!=null) UnmapViewOfFile((IntPtr)p);
+    void Open(){
+        if(p!=null)return;
+        const uint bytes=128+250001*16;
+        handle=CreateFileMapping(new IntPtr(-1),IntPtr.Zero,4,0,bytes,@"Local\Cadence.UMM."+GetCurrentProcessId());
+        if(handle!=IntPtr.Zero) p=(byte*)MapViewOfFile(handle,2,0,0,(UIntPtr)bytes);
+        if(p==null){Close();entry.Logger.Error("Clock mapping unavailable");}
+    }
+    void Close(){
+        if(p!=null){*(int*)(p+4)=0; UnmapViewOfFile((IntPtr)p);}
         p=null;
         if(handle!=IntPtr.Zero) CloseHandle(handle);
+        handle=IntPtr.Zero;previous=false;
     }
     void LateUpdate(){
         if(p==null) return;
@@ -68,7 +81,7 @@ public unsafe class CadenceLink : BaseUnityPlugin
             last=pos; previous=true;
         } catch(Exception ex){
             previous=false;
-            if(!warned){ Logger.LogError(ex); warned=true; }
+            if(!warned){ entry.Logger.Error(ex.ToString()); warned=true; }
         } finally{ Interlocked.Increment(ref *(int*)p); }
     }
 }

@@ -5,7 +5,7 @@
     <Managed>$(GameDir)\A Dance of Fire and Ice_Data\Managed</Managed>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="BepInEx" HintPath="$(LoaderDir)\BepInEx\core\BepInEx.dll" Private="false"/>
+    <Reference Include="UnityModManager" HintPath="$(Managed)\UnityModManager\UnityModManager.dll" Private="false"/>
     <Reference Include="Assembly-CSharp;RDTools;UnityEngine;UnityEngine.CoreModule;UnityEngine.AudioModule;Assembly-CSharp-firstpass">
       <HintPath>$(Managed)\%(Identity).dll</HintPath><Private>false</Private>
     </Reference>

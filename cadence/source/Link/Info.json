@@ -1,0 +1,10 @@
+{
+  "Id": "CadenceLink",
+  "DisplayName": "Cadence Link",
+  "Author": "Kixha",
+  "Version": "1.1.0",
+  "ManagerVersion": "0.22.14.0",
+  "AssemblyName": "CadenceLink.dll",
+  "EntryMethod": "CadenceLink.Load",
+  "HomePage": "https://github.com/kimhapool/Kixha-s-RQH/tree/main/cadence"
+}

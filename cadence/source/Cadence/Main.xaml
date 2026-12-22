@@ -33,7 +33,7 @@
     <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
      <Ellipse x:Name="Dot" Fill="#868E9B" Width="7" Height="7" Margin="0,0,8,0"/>
      <TextBlock x:Name="Connection" Foreground="{StaticResource Soft}" FontSize="13" Text="게임 종료" Margin="0,0,17,0"/>
-     <Button x:Name="Plugin" Height="31" Content="Link 설치" Padding="11,5" FontSize="12"/>
+     <Button x:Name="Plugin" Height="31" Content="UMM에 추가" Padding="11,5" FontSize="12"/>
      <Button x:Name="Prefs" Background="Transparent" FontFamily="Segoe MDL2 Assets" Content="&#xE713;" ToolTip="설정" Margin="3,0,10,0"/>
      <Button x:Name="Min" Content="&#xE921;" Background="Transparent" FontFamily="Segoe MDL2 Assets" FontSize="12" ToolTip="최소화"/>
      <Button x:Name="Max" Content="&#xE922;" Background="Transparent" FontFamily="Segoe MDL2 Assets" FontSize="12" ToolTip="최대화"/>

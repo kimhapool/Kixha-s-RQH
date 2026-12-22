@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -38,7 +39,7 @@ public partial class Main:Window {
     public Main(){
         InitializeComponent();
         try{ if(File.Exists(file))opt=JsonSerializer.Deserialize<Options>(File.ReadAllText(file))??new(); }catch{}
-        if(opt.Keys?.Length!=16||opt.Keys.Distinct().Count()!=16||opt.Keys.Any(k=>!Allowed(k)))opt.Keys=Hands.Default.ToArray();
+        if(opt.Keys?.Length!=16||opt.Keys.Distinct().Count()!=16||opt.Keys.Any(k=>!KeyMap.Valid(k)))opt.Keys=Hands.Default.ToArray();
         opt.Speed=Math.Clamp(opt.Speed,.1,4);opt.Offset=Math.Clamp(opt.Offset,-500,500);
         if(opt.Limit<2||opt.Limit>16||opt.Limit%2!=0)opt.Limit=16;
         if(string.IsNullOrEmpty(opt.Root)||!File.Exists(Path.Combine(opt.Root,Setup.Exe)))opt.Root=Setup.Locate();
@@ -57,8 +58,16 @@ public partial class Main:Window {
         };
         for(int i=0;i<16;i++){
             int j=i<8?i/4*4+3-i%4:i;
-            var btn=keycaps[j]=new Button{Margin=new Thickness(3),FontFamily=new FontFamily("Consolas, Malgun Gothic"),FontSize=18,ToolTip="클릭 후 새 키 입력 · Esc 취소",Padding=new Thickness(0)};
-            btn.Click+=(_,_)=>{if(Active)return;editing=j;Status.Text="새 키 입력   ·   Esc 취소";Refresh();};
+            var btn=keycaps[j]=new Button{Margin=new Thickness(3),FontFamily=new FontFamily("Consolas, Malgun Gothic"),FontSize=18,Padding=new Thickness(4,0,4,0)};
+            btn.Click+=(_,_)=>{
+                if(Active||busy)return;
+                if(editing==j){CancelEdit();return;}
+                editing=j;Status.Text="새 키 입력   ·   우클릭으로 키 선택   ·   다시 클릭해 취소";Refresh();
+            };
+            btn.PreviewMouseRightButtonUp+=(_,e)=>{
+                if(Active||busy)return;
+                e.Handled=true;CancelEdit();Pick(j);
+            };
             (j<8?LeftKeys:RightKeys).Children.Add(btn);
         }
         Open.Click+=(_,_)=>Browse();
@@ -77,8 +86,12 @@ public partial class Main:Window {
         };
         Graph.SizeChanged+=(_,_)=>{Draw();if(!Active&&map!=null)ShowTime(seek,map.Notes.Count(n=>n.Time<seek),map.Notes.Length);};
         Start.Click+=(_,_)=>Begin(false);Preview.Click+=(_,_)=>Begin(true);
-        Plugin.Click+=async(_,_)=>await Install();
+        Plugin.Click+=(_,_)=>Install();
         PreviewKeyDown+=Handle;
+        SourceInitialized+=(_,_)=>ComponentDispatcher.ThreadFilterMessage+=Capture;
+        Closed+=(_,_)=>ComponentDispatcher.ThreadFilterMessage-=Capture;
+        Deactivated+=(_,_)=>CancelEdit();
+        PreviewMouseDown+=(_,e)=>{if(editing>=0&&!keycaps[editing].IsMouseOver)CancelEdit();};
         Closing+=(_,e)=>{if(busy){e.Cancel=true;return;}if(player!=null){player.Stop=true;SpinWait.SpinUntil(()=>!player.RunningNow,500);}Save();};
         timer.Tick+=(_,_)=>Update();timer.Start();
         Loaded+=async(_,_)=>{
@@ -90,21 +103,51 @@ public partial class Main:Window {
     void Save(){
         try{Directory.CreateDirectory(Path.GetDirectoryName(file));File.WriteAllText(file+".tmp",JsonSerializer.Serialize(opt));File.Move(file+".tmp",file,true);}catch{}
     }
-    static bool Allowed(Key k)=>k>=Key.A&&k<=Key.Z||k>=Key.D0&&k<=Key.D9||k is Key.Space or Key.LeftShift or Key.RightShift or Key.OemComma or Key.OemPeriod or Key.OemQuestion or Key.OemSemicolon or Key.OemQuotes or Key.OemOpenBrackets or Key.OemCloseBrackets;
+    void Pick(int slot){
+        var menu=new ContextMenu{PlacementTarget=keycaps[slot]};
+        foreach(var (title,items) in KeyMap.Groups()){
+            var group=new MenuItem{Header=title};
+            foreach(var k in items){
+                var item=new MenuItem{Header=KeyMap.Label(k),IsChecked=opt.Keys[slot]==k};
+                item.Click+=(_,_)=>Assign(slot,k);
+                group.Items.Add(item);
+            }
+            menu.Items.Add(group);
+        }
+        menu.IsOpen=true;
+    }
+    void CancelEdit(){
+        if(editing<0)return;
+        editing=-1;Status.Text=map==null?"맵 선택 대기":"준비";Refresh();
+    }
+    void Assign(int slot,Key key){
+        if(slot<0||Active||busy||!KeyMap.Valid(key))return;
+        int other=Array.IndexOf(opt.Keys,key);
+        if(other>=0)opt.Keys[other]=opt.Keys[slot];
+        opt.Keys[slot]=key;
+        editing=-1;Status.Text=KeyMap.Label(key)+" 등록   ·   정지 "+StopLabel;
+        Refresh();Save();
+    }
+    string StopLabel=>KeyMap.Label(KeyMap.FromVirtual(KeyMap.StopKey(opt.Keys)));
+    void Capture(ref MSG msg,ref bool handled){
+        // Only consume messages in this window during a user-initiated rebind.
+        if(handled||editing<0||!IsActive||msg.hwnd!=new WindowInteropHelper(this).Handle||
+           msg.message is not (0x100 or 0x104))return;
+        handled=true;
+        long bits=msg.lParam.ToInt64();
+        if((bits&(1L<<30))!=0)return;
+        var key=KeyMap.FromPress(msg.wParam.ToInt32(),(int)((bits>>16)&255),(bits&(1<<24))!=0);
+        if(KeyMap.Valid(key))Assign(editing,key);
+        else Status.Text="키를 우클릭해 목록에서 선택하세요.";
+    }
     void Handle(object sender,KeyEventArgs e){
         if(e.IsRepeat)return;
         if(editing>=0){
             e.Handled=true;
-            if(e.Key!=Key.Escape){
-                if(!Allowed(e.Key)){Status.Text="문자 · 숫자 · 기호 · Shift · Space만 사용 가능";return;}
-                int other=Array.IndexOf(opt.Keys,e.Key);
-                if(other>=0)opt.Keys[other]=opt.Keys[editing];
-                opt.Keys[editing]=e.Key;
-            }
-            editing=-1;Status.Text=map==null?"맵 선택 대기":"준비";Refresh();return;
+            Assign(editing,e.Key==Key.System?e.SystemKey:e.Key==Key.ImeProcessed?e.ImeProcessedKey:e.Key);return;
         }
         if(e.Key==Key.F6&&!Active)Begin(false);
-        if(e.Key==Key.F8&&player!=null)player.Stop=true;
+        if(player!=null&&KeyMap.Virtual(e.Key)==KeyMap.StopKey(opt.Keys))player.Stop=true;
         if(e.Key==Key.O&&Keyboard.Modifiers==ModifierKeys.Control)Browse();
         if(e.Key==Key.Enter&&e.OriginalSource is TextBox){Adjust(0,0);Keyboard.ClearFocus();}
     }
@@ -131,7 +174,7 @@ public partial class Main:Window {
         }catch(Exception ex){map=null;Song.Text=".adofai 파일 놓기";Meta.Text="— BPM      ·      — 타일";Draw();Count.Text="0 / 0";Total.Text=Elapsed.Text=Clock(0);Status.Text=ex is Newtonsoft.Json.JsonException?"맵 형식 오류 · 다른 파일을 선택하세요":ex.Message;}
         finally{busy=false;Refresh();}
     }
-    async Task Install(){
+    void Install(){
         if(Active||busy)return;
         if(!File.Exists(Path.Combine(opt.Root,Setup.Exe))){
             var dialog=new OpenFileDialog{Filter="얼불춤|"+Setup.Exe};
@@ -139,10 +182,10 @@ public partial class Main:Window {
             opt.Root=Path.GetDirectoryName(dialog.FileName);
         }
         bool remove=Setup.Installed(opt.Root);
-        var prompt=remove?"Cadence Link만 제거할까요? BepInEx와 다른 모드는 유지됩니다.":"자동 감지용 Cadence Link를 설치할까요?\n\nBepInEx 5가 없으면 GitHub에서 Windows x64용 5.4.23.6을 내려받아 게임 폴더에 추가합니다. 기존 파일은 덮어쓰지 않습니다. 게임 종료 후 진행하세요.";
+        var prompt=remove?"UMM에서 Cadence Link만 제거할까요? 다른 모드는 유지됩니다.":"Unity Mod Manager용 Cadence Link를 Mods\\CadenceLink에 추가할까요?\n\n게임을 종료한 상태에서 진행하세요. 기존 모드 및 로더 설정은 유지합니다.";
         if(MessageBox.Show(this,prompt+"\n\n"+opt.Root,"Cadence Link",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         busy=true;Refresh();Status.Text=remove?"제거 중":"설치 중";
-        try{if(remove)Setup.Remove(opt.Root);else await Setup.Install(opt.Root);Status.Text=remove?"Link 제거 완료":"Link 설치 완료 · 게임을 실행하세요";Save();}
+        try{if(remove)Setup.Remove(opt.Root);else Setup.Install(opt.Root);Status.Text=remove?"Link 제거 완료":"Link 설치 완료 · 게임을 실행하세요";Save();}
         catch(Exception ex){Status.Text=ex.Message;}
         finally{busy=false;Refresh();}
     }
@@ -151,7 +194,7 @@ public partial class Main:Window {
         if(Active){player.Stop=true;return;}
         if(map==null)return;
         editing=-1;Adjust(0,0);
-        if(!preview&&!opt.Manual&&!Setup.Installed(opt.Root)&&!linked){Status.Text="자동 감지에는 Link 설치가 필요합니다.";return;}
+        if(!preview&&!opt.Manual&&!Setup.Installed(opt.Root)&&!linked){Status.Text="UMM에 Cadence Link를 추가하세요.";return;}
         if(seek>=map.Length)seek=0;
         player=new(){Preview=preview,Manual=opt.Manual,Offset=preview?0:opt.Offset,Seek=preview?seek:0,Keys=opt.Keys.ToArray(),Rate=map.Pitch*opt.Speed,Limit=opt.Limit,Snow=opt.Snow,Chart=map};
         player.Start();Refresh();
@@ -160,27 +203,43 @@ public partial class Main:Window {
         void Select(Button b,bool on){b.Background=on?B("#E5E7EB"):dark;b.Foreground=on?ink:Brushes.White;}
         Select(Jipper,!opt.Snow);Select(Snow,opt.Snow);Select(Manual,opt.Manual);Select(Auto,!opt.Manual);
         Credit.Visibility=opt.Credit?Visibility.Visible:Visibility.Collapsed;
-        Plugin.Content=Setup.Installed(opt.Root)?"Link 제거":"Link 설치";
+        UpdatePlugin();
         KeysCount.Text=opt.Limit.ToString();
         foreach(var c in new Control[]{Jipper,Snow,Auto,Manual,Less,More,Minus,Plus,Faster,Slower,Delay,Speed,Open,Plugin,Prefs})c.IsEnabled=!Active&&!busy;
         Start.IsEnabled=map!=null&&!busy;Preview.IsEnabled=Start.IsEnabled&&!Active;
-        Start.Content=Active?"정지    F8":"연주 대기    F6";Start.Background=Active?rose:amber;
+        Start.Content=Active?"정지    "+StopLabel:"연주 대기    F6";Start.Background=Active?rose:amber;
+        Start.ToolTip="연주 대기 F6   ·   정지 "+StopLabel;
         for(int j=0;j<16;j++){
             var b=keycaps[j];
-            b.Content=editing==j?"…":Hands.Label(opt.Keys[j]);
+            string label=KeyMap.Label(opt.Keys[j]);
+            b.Content=editing==j?"…":new Viewbox{StretchDirection=StretchDirection.DownOnly,Child=new TextBlock{Text=label,FontSize=18}};
+            b.ToolTip=label+"   ·   클릭 후 새 키 입력   ·   우클릭으로 선택";
+            System.Windows.Automation.AutomationProperties.SetName(b,label);
             b.Opacity=j%8>=opt.Limit/2?.35:1;
             b.IsHitTestVisible=!Active;b.IsEnabled=!busy;b.Focusable=!Active;
             b.Background=editing==j?amber:j<8?left:right;b.Foreground=editing==j?ink:j<8?amber:mint;
         }
         Status.ToolTip=Status.Text;
     }
+    void UpdatePlugin(){
+        bool installed=Setup.Installed(opt.Root);
+        Plugin.Content=installed?"UMM 모드 제거":linked?"Link 사용 중":"UMM에 추가";
+        Plugin.IsEnabled=!Active&&!busy&&(!linked||installed);
+    }
     bool linked;
     void Update(){
         if(Player.Now-lastScan>950){
             lastScan=Player.Now;linked=false;
-            using var proc=Process.GetProcessesByName(Player.Game).FirstOrDefault();
-            if(proc!=null)try{using var mm=MemoryMappedFile.OpenExisting(@"Local\Cadence.V1."+proc.Id,MemoryMappedFileRights.Read);linked=true;}catch{}
-            Dot.Fill=linked?mint:proc!=null?amber:soft;Connection.Text=linked?"Link 연결됨":proc!=null?"게임 실행 중":"게임 종료";
+            bool game=false;
+            foreach(var proc in Process.GetProcessesByName(Player.Game)){
+                using(proc)try{
+                    game=true;
+                    using var mm=MemoryMappedFile.OpenExisting(@"Local\Cadence.UMM."+proc.Id,MemoryMappedFileRights.Read);
+                    linked=true;
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            UpdatePlugin();
+            Dot.Fill=linked?mint:game?amber:soft;Connection.Text=linked?"UMM 연결됨":game?"게임 실행 중":"게임 종료";
         }
         if(player==null)return;
         var p=player;

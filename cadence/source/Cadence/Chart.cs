@@ -95,7 +95,6 @@ public class Chart {
 
 public static class Hands {
     public static readonly Key[] Default=[Key.F,Key.D,Key.S,Key.A,Key.V,Key.C,Key.X,Key.Z,Key.J,Key.K,Key.L,Key.OemSemicolon,Key.M,Key.OemComma,Key.OemPeriod,Key.OemQuestion];
-    public static string Label(Key k)=>k switch{Key.OemSemicolon=>";",Key.OemComma=>",",Key.OemPeriod=>".",Key.OemQuestion=>"/",Key.LeftShift=>"L⇧",Key.RightShift=>"R⇧",Key.Space=>"␣",Key.OemQuotes=>"'",Key.OemOpenBrackets=>"[",Key.OemCloseBrackets=>"]",_=>k.ToString()};
     public static int Width(double bpm,bool snow)=>bpm switch{
         <=600=>2,<=1450=>4,<=2000=>6,<=2600=>8,<=3200=>10,<=3650=>12,<4000=>14,_=>16};
     public static Hit[] Plan(Note[] notes,bool snow,double rate,int limit){
