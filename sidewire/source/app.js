@@ -23,14 +23,14 @@ function note(msg){set('note',msg);show('note');clearTimeout(timer);timer=setTim
 const size=n=>{const i=Math.max(0,Math.min(4,Math.floor(Math.log2(n||1)/10)));return (n/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB'][i]};
 const logs=[];
 const native=location.hostname==='app.sidewire.test'&&window.chrome?.webview;
-let vpn=false,tag='',pending='',roster=[],snapshot='',probeTimer;
+let vpn=false,tag='',pending='',autoAccepted='',roster=[],snapshot='',probeTimer;
 let link=null,tx=null,rx=null,view='start',lastStats='',artifacts=new Set(),unsaved=new Set();
 function log(msg){
   logs.push(new Date().toTimeString().slice(0,8)+'  '+msg);
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.2.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.2.1',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -233,9 +233,18 @@ function peerLabel(ip){
 }
 function waiting(id='',ip='',incoming=false){
   pending=id;
+  autoAccepted='';
   show('vpnRequest',!!id);show('vpnList',!id);$('refreshVpn').disabled=!!id;
   if(!id){status('라드민 연결됨','live');return}
   err();status(incoming?'연결 요청':'수락 대기','wait');
+  if(incoming&&automatic){
+    autoAccepted=id;
+    status('연결 중','wait');set('vpnWho',peerLabel(ip));
+    set('vpnAsk','연결 요청을 자동으로 수락했습니다.');
+    show('vpnAccept',false);set('vpnDecline','연결 취소');
+    $('vpnDecline').onclick=()=>post('hang',id);
+    post('yes',id);return;
+  }
   set('vpnWho',peerLabel(ip));show('vpnAccept',incoming);$('vpnAccept').disabled=false;
   set('vpnAsk',incoming?'이 멤버의 연결 요청을 수락할까요?':'상대방의 수락을 기다리고 있습니다.');
   set('vpnDecline',incoming?'거절':'요청 취소');
@@ -287,6 +296,7 @@ function clearRoster(){
   show('vpnEmpty');set('vpnEmpty','라드민 연결 확인 중…');
 }
 function openVpn(id,ip,code){
+  const accepted=autoAccepted===id;
   waiting();
   const dc={
     readyState:'open',bufferedAmount:0,
@@ -302,6 +312,7 @@ function openVpn(id,ip,code){
   set('verify',code.slice(0,4)+' '+code.slice(4));set('route',peerLabel(ip));set('ping','');
   set('mode','Radmin · TLS');lastStats='Radmin VPN · TCP / TLS 1.2';
   render();log('라드민 전송 채널 열림');
+  if(accepted){post('notice','connected',peerLabel(ip));log('라드민 연결 자동 수락')}
 }
 function vpnMessage({data}){
   if(typeof data!=='string'||desktopMessage(data)||!vpn)return;
@@ -316,7 +327,7 @@ function vpnMessage({data}){
   if(kind==='error'){clearTimeout(probeTimer);err(body);return}
   if(kind==='list'){if(!snapshot&&view==='vpn')err();clearTimeout(retryVpn);return updateRoster(body)}
   const cut=body.indexOf('|'),id=body.slice(0,cut),value=body.slice(cut+1);
-  if(kind==='request')post('notice','request',peerLabel(value)+' · 연결 요청');
+  if(kind==='request'&&!automatic)post('notice','request',peerLabel(value)+' · 연결 요청');
   if(kind==='calling'||kind==='request')return waiting(id,value,kind==='request');
   if(kind==='connected'&&id===pending)return openVpn(id,...value.split('|'));
   const a=link;

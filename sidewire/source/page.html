@@ -214,11 +214,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 </article>
 <div class="footline"><button class="small" id="diagnose" data-i="pulse">연결 진단</button><div class="space"></div><span class="muted" id="mode">WebRTC · P2P</span></div>
 </main>
-<footer><span>Sidewire 1.2.0</span><span id="autoFlag" hidden>자동 수신 켜짐</span><span>Powered By Kixha</span></footer>
+<footer><span>Sidewire 1.2.1</span><span id="autoFlag" hidden>자동 수신 켜짐</span><span>Powered By Kixha</span></footer>
 <dialog id="settings" aria-labelledby="settingsTitle">
 <div class="title"><h2 id="settingsTitle">설정</h2><button class="icon" id="settingsClose" data-i="x" aria-label="닫기"></button></div>
 <label class="option"><span class="space">Windows 시작 시 자동 실행<small>로그인하면 트레이에서 시작합니다.</small></span><input class="switch" role="switch" type="checkbox" id="startupToggle"></label>
-<label class="option"><span class="space">수락 없이 받기<small>연결한 상대의 파일만 자동 저장합니다.<br>연결 요청은 직접 수락합니다.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
+<label class="option"><span class="space">수락 없이 받기<small>파일을 자동 저장하고 라드민 연결 요청도 자동 수락합니다. 신뢰하는 네트워크에서만 켜세요.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
 <div class="option"><span class="space">자동 수신 폴더<small id="folderPath" dir="auto"></small></span><button class="small" id="openFolder">폴더 열기</button></div>
 <div id="settingsError" role="alert"></div>
 </dialog>
@@ -231,7 +231,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 <ol><li>두 PC를 같은 라드민 네트워크에 연결하고 양쪽에서 <b>Radmin VPN</b> 탭을 선택하세요.</li>
 <li>라드민 창을 열어 두면 멤버 이름과 네트워크를 불러옵니다. 최근 응답한 멤버만 표시됩니다. ‘전송 불가’는 라드민에서만 응답한 경우입니다. 방화벽이 응답을 막으면 온라인이어도 보이지 않을 수 있습니다.</li>
 <li>전송 가능한 상대에게 연결을 요청하세요. 목록에서 찾지 못하면 <b>IP 확인</b>에 상대의 라드민 주소를 입력하세요.</li>
-<li>상대가 수락하면 확인 번호를 대조하고 파일을 보내세요. 전송이 끊기면 같은 사람과 다시 연결하세요.</li></ol>
+<li>연결되면 확인 번호를 대조하고 파일을 보내세요. 전송이 끊기면 같은 사람과 다시 연결하세요.</li>
+<li><b>수락 없이 받기</b>를 켜면 라드민 연결과 파일 수신을 자동으로 수락합니다. 목록 필터와 관계없이 같은 라드민 망의 멤버가 파일을 보낼 수 있습니다.</li></ol>
 <h3>일반 P2P</h3>
 </div><ol>
 <li>한 명이 <b>초대 만들기</b>를 누르고 초대 코드를 디스코드 DM으로 보냅니다.</li>

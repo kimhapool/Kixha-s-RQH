@@ -1,4 +1,4 @@
-# Sidewire 1.2.0
+# Sidewire 1.2.1
 
 Windows 10/11에서 Node.js 24와 .NET Framework 4.x 내장 컴파일러를 사용한다. PowerShell로 소스 폴더의 `./build.ps1`을 실행하면 잠금 파일에 맞춰 의존성을 설치하고 상위 폴더의 `outputs`에 HTML과 Windows 실행기를 생성한다. 앱 실행 시 npm이나 개발 서버는 필요 없다.
 
@@ -12,7 +12,10 @@ Windows 10/11에서 Node.js 24와 .NET Framework 4.x 내장 컴파일러를 사�
 - Windows x64에서 빌드 후 `./check-native.ps1`로 내장 리소스와 앱의 두 창을 검증할 수 있다. `python package_release.py`는 배포용 및 소스 ZIP을 만든다.
 - `qa.py`와 `check_pair.py`는 Python Playwright와 로컬 Edge, Chrome을 사용하는 개발용 테스트다. `python -X utf8 qa.py full`은 로컬에서 임시 HTTP 수신 페이지와 브라우저 전용 저장소를 사용해 파일 쓰기를 검사한다. 실제 파일을 주고받는 경로는 WebRTC다. `check_pair.py`는 `SW_EXTRACT` 환경 변수에 EXE에서 추출한 HTML 절대 경로를 지정하고 실행한다.
 
-## 1.2.0 Windows 기능
+## 1.2.1 Windows 기능
+
+- 1.2.0의 자동 수신 설정을 이어받는다. 활성화하면 라드민 모드에서 새 요청의 세션 ID에 대해 자동으로 수락을 전송한다. 연결 성공 후 상대 이름과 주소를 Windows 알림으로 알린다. 기존 연결과 보류 중인 요청은 설정을 바꿔도 그대로 유지한다. 일반 WebRTC의 초대 절차에는 영향이 없다.
+- `check-native.ps1`은 숨긴 수신 창에서 수락 버튼 조작 없이 연결하고 받은 파일의 내용을 확인한다. 자동 수신을 끈 뒤 다음 요청을 수동으로 거절하는 경우도 검사한다.
 
 - `Desktop.cs`가 현재 사용자의 시작프로그램 폴더에서 Sidewire.lnk를 관리한다. 첫 실행 시 등록하며 자동 실행을 해제하면 이후 실행해도 다시 등록하지 않는다. `--background`는 트레이에서 시작한다. 이미 실행 중인 앱은 사용자 세션의 이름 있는 이벤트로 창을 복원한다.
 - `Launcher.cs`에서 창 닫기와 종료를 구별한다. Windows 알림은 NotifyIcon을 사용한다. 설정과 마지막 연결 방식은 LocalAppData의 Sidewire 폴더에 보관한다. 라드민을 선택했다면 어댑터가 늦게 준비돼도 재시도한다.

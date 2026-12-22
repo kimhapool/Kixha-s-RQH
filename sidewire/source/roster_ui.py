@@ -54,9 +54,15 @@ with sync_playwright() as p:
     a.click('.peer.ready button')
     assert a.evaluate('commands.pop()')=='dial\t\t26.0.0.3'
     a.evaluate("push('request','k|26.0.0.3')")
-    a.click('#vpnAccept')
     assert a.evaluate('commands.pop()')=='yes\tk\t'
+    assert a.locator('#vpnAccept').is_hidden()
     a.evaluate("push('ended','k|요청 종료')")
+    a.evaluate("push('prefs',JSON.stringify({automatic:false,autostart:true,folder:'Downloads',error:''}))")
+    a.evaluate("push('request','manual|26.0.0.3')")
+    assert a.evaluate('commands.pop()').startswith('notice\trequest\t')
+    a.click('#vpnAccept')
+    assert a.evaluate('commands.pop()')=='yes\tmanual\t'
+    a.evaluate("push('ended','manual|요청 종료')")
     publish([])
     assert a.locator('.peer').count()==0
     a.evaluate("push('fault','라드민 연결 확인')")

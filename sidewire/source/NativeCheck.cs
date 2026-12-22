@@ -162,6 +162,26 @@ class NativeCheck {
         Console.WriteLine("PASS native TLS resume 12 MiB and independent SHA-256");
         await VerifyDesktop(a,b);
         await Eval(b,"q('leave').click()");
+        foreach(var f in new Form[]{a,b})await Until(f,"!q('vpn').hidden&&!!document.querySelector('.peer.ready button')");
+        await Eval(b,"q('autoToggle').click()");
+        await Until(b,"!q('autoFlag').hidden");
+        int before=Notices(b);
+        await Eval(a,"document.querySelector('.peer.ready button').click()");
+        await Until(a,"!q('transfer').hidden");
+        await Until(b,"!q('transfer').hidden&&q('vpnRequest').hidden");
+        if(Notices(b)<=before||b.Visible)throw new Exception("missing hidden auto-connect notification");
+        await Eval(a,"{const dt=new DataTransfer();dt.items.add(new File(['silent-transfer'],'incoming.txt'));q('picker').files=dt.files;q('picker').dispatchEvent(new Event('change'))}");
+        await Until(b,"q('entries').innerText.includes('incoming.txt')");
+        await Until(a,"q('tx').hidden");
+        if(File.ReadAllText(Path.Combine((string)Field(b,"root"),"Sidewire","incoming.txt"))!="silent-transfer")throw new Exception("auto receive mismatch");
+        await Eval(b,"q('autoToggle').click()");
+        await Until(b,"q('autoFlag').hidden");
+        await Eval(b,"q('leave').click()");
+        foreach(var f in new Form[]{a,b})await Until(f,"!q('vpn').hidden&&!!document.querySelector('.peer.ready button')");
+        await Eval(a,"document.querySelector('.peer.ready button').click()");
+        await Until(b,"!q('vpnRequest').hidden&&!q('vpnAccept').hidden&&q('transfer').hidden");
+        await Eval(b,"q('vpnDecline').click()");
+        Console.WriteLine("PASS hidden Radmin auto connection + notification + automatic file, manual rejection after toggle off");
         foreach(var f in new Form[]{a,b}){
             await Until(f,"!q('vpn').hidden&&q('vpnRequest').hidden");
             await Eval(f,"q('tabDirect').click()");

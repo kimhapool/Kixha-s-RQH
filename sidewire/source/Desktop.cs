@@ -80,7 +80,7 @@ internal sealed class Desktop : IDisposable {
         if((File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)throw new IOException();
     }
     public void Notice(NotifyIcon icon,string type,string info){
-        string title=type=="request"?"라드민 연결 요청":type=="file"?"파일 수신 요청":type=="saved"?"파일 저장 완료":type=="failed"?"자동 저장 실패":"Sidewire";
+        string title=type=="connected"?"라드민 연결 자동 수락":type=="request"?"라드민 연결 요청":type=="file"?"파일 수신 요청":type=="saved"?"파일 저장 완료":type=="failed"?"자동 저장 실패":"Sidewire";
         string body=Regex.Replace(info,@"[\p{Cc}\p{Cf}]"," ").Trim();
         if(body.Length>180)body=body.Substring(0,179)+"…";
         notices++;lastNotice=title;
