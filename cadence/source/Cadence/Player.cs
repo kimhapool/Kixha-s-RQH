@@ -43,7 +43,7 @@ public class Player {
     public Key[] Keys;
     public Chart Chart;
     readonly double[] release=new double[16];
-    readonly double[] repeatAt=new double[16],liftAt=new double[16];
+    readonly double[] liftAt=new double[16];
     readonly KeyMap.Packet[] packet=new KeyMap.Packet[1];
     KeyMap.Packet[] downPackets,upPackets;
     int stopKey=0x77;
@@ -184,14 +184,13 @@ public class Player {
                 }
                 double t=(now-origin-Offset)*rate;
                 Position=Math.Max(0,t-zero);
-                double wake=index<hits.Length?Math.Max(hits[index].Time,t+(repeatAt[hits[index].Key]-now)*rate):double.PositiveInfinity;
+                double wake=index<hits.Length?hits[index].Time:double.PositiveInfinity;
                 for(int i=0;i<16;i++)if(release[i]>0){
                     if(t>=release[i]||now>=liftAt[i]){Send(i,true);release[i]=0;}
                     else wake=Math.Min(wake,Math.Min(release[i],t+(liftAt[i]-now)*rate));
                 }
                 if(index>=hits.Length&&double.IsInfinity(wake)){State=Preview?"미리보기 완료":"연주 완료";return;}
-                // Apply the real-time limit even if the game clock jumps or a frame arrives late.
-                if(index<hits.Length&&hits[index].Time<=t&&now>=repeatAt[hits[index].Key]){
+                if(index<hits.Length&&hits[index].Time<=t){
                     if(!Preview&&t-hits[index].Time>90*rate){State="동기화 지연 · 정지";return;}
                     if(Stop||(!Preview&&(GetForegroundWindow()!=gameWindow||Foreground()!=pid))){State="정지";return;}
                     var hit=hits[index++];
@@ -202,7 +201,6 @@ public class Player {
                     if(release[hit.Key]!=0)Send(hit.Key,true);
                     double down=Now;
                     Send(hit.Key,false);
-                    repeatAt[hit.Key]=down+Hands.RepeatMs;
                     liftAt[hit.Key]=hit.TwoKey?down+Hands.TwoKeyMs:double.PositiveInfinity;
                     release[hit.Key]=Math.Max(.001,hit.Time+hit.Duration);
                     Index=index;continue;

@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence 1.2.2 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
+Cadence 1.2.3 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
 
 - [Cadence-Windows.zip](./Cadence-Windows.zip) includes the unsigned self-contained app, the UMM mod ZIP, a Korean guide, notices, and silent 72-note and 148-note test levels. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/cadence/Cadence-Windows.zip).
 - [source/](./source/) contains the C# projects, [build instructions](./source/BUILD.md) and chart tests.
@@ -14,9 +14,9 @@ Cadence 1.2.2 is a Windows x64 practice tool for local A Dance of Fire and Ice c
 4. The app distinguishes left/right Alt, Ctrl and Shift, main/keypad Enter, and navigation/keypad keys. Tab, backslash and Esc can be bound. Windows, IMEs, game shortcuts and keyboard firmware may consume certain inputs or perform their usual actions.
 5. The two configurable presets approximate the [Jipper](https://adofaiwiki.com/w/Jipper) and [Snow](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4) inward styles. Snow also uses staircases in the grouped mode based on an [earlier description](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4?uuid=734ab7a4-48b3-400b-8d79-17e760cac50c). Hand preference and transitions are estimates.
 
-## Fingering in 1.2.2
+## Fingering in 1.2.3
 
-Each key has a minimum interval of 120 ms between presses (500 BPM). The theoretical limit with 16 keys is 8,000 BPM. Ordinary taps in two-key passages are capped at 150 ms. Holds retain their chart duration.
+In passages using fewer than eight keys, the planner prefers to spread taps across nearby fingers when a key approaches 500 BPM. This preference never delays a tap or stops playback. Eight or more keys have no such limit. In a 16-key run the hands play on opposite rows and trade rows after each inward sweep. Longer presses overlap until just before a key is needed again. Ordinary taps in two-key passages are capped at 150 ms. Holds retain their chart duration.
 
 Short inward runs use the central keys when available. A six-note run uses 2+7, 3+6, 4+5 and a four-note run uses 3+6, 4+5. A held or recently pressed key can change the assignment.
 
