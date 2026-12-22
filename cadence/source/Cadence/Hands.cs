@@ -53,6 +53,40 @@ public static class Hands {
         for(int i=1;i<notes.Length-1;i++)
             if(widths[i-1]==widths[i+1]&&Gap(i)>0&&Gap(i+1)>0)widths[i]=widths[i-1];
 
+        // Fit complete strokes before picking the first finger. A six-note ending
+        // needs three mirrored fingers, even if its opening interval suggests eight keys.
+        var restart=new bool[notes.Length];
+        bool Plain(int i)=>notes[i].Taps==1&&notes[i].Hold<=0;
+        for(int start=0;start<notes.Length;){
+            if(!Plain(start)||Accent(start+1)){
+                start+=Plain(start)&&Accent(start+1)&&Plain(start+1)?2:1;
+                continue;
+            }
+            int end=start+1;
+            while(end<notes.Length&&Plain(end)&&!Accent(end+1)&&!Accent(end)&&Gap(end)<58)end++;
+            int cursor=start;
+            while(cursor<end){
+                int width=widths[cursor];
+                int left=end-cursor;
+                if(left<=8){
+                    int widest=width;
+                    for(int j=cursor+1;j<end;j++)widest=Math.Max(widest,widths[j]);
+                    int fit=(left+1)&~1;
+                    if(left>=3&&widest>=fit){
+                        Array.Fill(widths,fit,cursor,left);
+                        restart[cursor]=true;
+                        break;
+                    }
+                }
+                if(width<4||width>end-cursor)break;
+                // Keep the phase of a stream that changes speed partway through a cycle.
+                int next=cursor+width;
+                for(int j=cursor+1;j<next;j++)if(widths[j]!=width){next=end;break;}
+                cursor=next;
+            }
+            start=end;
+        }
+
         int rank=0,lastHalf=0,roll=0;
         bool right=snow, second=false;
         bool Available(int key,double at)=>reserved[key]<=at+1e-6*rate;
@@ -79,8 +113,11 @@ public static class Hands {
 
         int Find(int preferred,int half,bool firstRight,bool pair,double at,double other){
             // Try neighbouring matched fingers first, never the first free key on the left.
+            int target=Finger(preferred,half);
             for(int k=0;k<limit/2;k++){
-                int f=k<half?Finger((preferred+k)%half,half):k;
+                // If the preferred key is cooling down, try the remaining inner keys
+                // before reaching outside the stroke or switching to the lower row.
+                int f=k<=target?target-k:k;
                 if(Available(f+(firstRight?8:0),at)&&(!pair||Available(f+(firstRight?0:8),other)))return f;
             }
             return -1;
@@ -95,8 +132,8 @@ public static class Hands {
             bool pair=mode==StrokeMode.Paired&&single&&nextSingle&&fast&&!accent&&!Accent(i+2);
             int half=widths[i]/2;
             if(pair)half=Math.Max(half,widths[i+1]/2);
-            if(half!=lastHalf||Gap(i)>500){
-                if(Gap(i)>500||lastHalf<4||half<4){rank=0;second=false;roll=0;}
+            if(restart[i]||half!=lastHalf||Gap(i)>500){
+                if(restart[i]||Gap(i)>500||lastHalf<4||half<4){rank=0;second=false;roll=0;}
                 else {rank%=half;roll%=half;}
                 lastHalf=half;
             }
