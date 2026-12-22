@@ -4,6 +4,7 @@ const enc=new TextEncoder(), hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0
 const nonce=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
 const MiB=1048576, ramLimit=128*MiB, FRAME=32768;
 const icons={
+  settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   help:'M9 9a3 3 0 1 1 4 2.8Q12 12 12 14m0 3h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
   plus:'M12 4v16M4 12h16',enter:'M14 4h6v16h-6M3 12h12m-5-5 5 5-5 5',
   x:'M6 6l12 12M18 6 6 18',reset:'M3 4v6h6M3 10a9 9 0 1 1 2 8',
@@ -29,7 +30,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.1.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.2.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -180,6 +181,52 @@ function attach(a,dc){
   };
 }
 function post(cmd,id='',value=''){native.postMessage(cmd+'\t'+id+'\t'+value)}
+let automatic=false,retryVpn;
+const writes=new Map();
+function diskOp(cmd,id,value=''){
+  const token=id+'-'+nonce();
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{writes.delete(token);reject(Error('timeout'))},60000);
+    writes.set(token,(ok,v)=>{clearTimeout(timer);if(ok)resolve(v);else reject(Error('disk'))});
+    post('disk-'+cmd,token,value);
+  });
+}
+function autoWriter(f){
+  const key=nonce(),buf=new Uint8Array(262144);
+  let used=0;
+  async function flush(){
+    if(!used)return;
+    const bytes=buf.subarray(0,used);
+    let value='';
+    if(bytes.toBase64)value=bytes.toBase64();
+    else for(let i=0;i<used;i+=24576)value+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
+    await diskOp('chunk',key,value);used=0;
+  }
+  return {
+    begin:()=>diskOp('begin',key,f.size+'|'+f.name),
+    async write(data){
+      if(used+data.length>buf.length)await flush();
+      buf.set(data,used);used+=data.length;
+      if(used===buf.length)await flush();
+    },
+    async close(){await flush();f.name=await diskOp('commit',key)},
+    abort:()=>diskOp('abort',key)
+  };
+}
+function desktopMessage(data){
+  if(data.startsWith('disk\t')){
+    const [,token,result]=data.split('\t'),callback=writes.get(token);
+    writes.delete(token);callback?.(result.startsWith('ok|'),result.slice(result.indexOf('|')+1));return true;
+  }
+  if(!data.startsWith('prefs\t'))return false;
+  const p=JSON.parse(data.split('\t')[2]);
+  automatic=p.automatic;
+  $('autoToggle').checked=automatic;$('startupToggle').checked=p.autostart;
+  show('autoFlag',automatic);set('folderPath',p.folder);set('settingsError',p.error);
+  if(p.error&&!$('settings').open)note(p.error);
+  if(p.initial&&p.lastVpn&&view==='start')$('tabVpn').click();
+  return true;
+}
 function peerLabel(ip){
   const name=roster.find(r=>r.ip===ip)?.name;
   return name&&name!==ip?name+' · '+ip:ip;
@@ -257,17 +304,19 @@ function openVpn(id,ip,code){
   render();log('라드민 전송 채널 열림');
 }
 function vpnMessage({data}){
-  if(!vpn||typeof data!=='string')return;
+  if(typeof data!=='string'||desktopMessage(data)||!vpn)return;
   const [kind,source,body]=data.split('\t');
   if(!source||!body||(tag&&tag!==source))return;
   tag=source;
   if(kind==='fault'){
     if(link)shutdown();
-    clearRoster();status('연결 확인','warn');show('vpnEmpty',false);log(body);err(body);return;
+    clearRoster();status('연결 확인','warn');show('vpnEmpty',false);log(body);err(body);
+    clearTimeout(retryVpn);retryVpn=setTimeout(()=>{if(vpn&&!tag&&view==='vpn')post('start')},15000);return;
   }
   if(kind==='error'){clearTimeout(probeTimer);err(body);return}
-  if(kind==='list')return updateRoster(body);
+  if(kind==='list'){if(!snapshot&&view==='vpn')err();clearTimeout(retryVpn);return updateRoster(body)}
   const cut=body.indexOf('|'),id=body.slice(0,cut),value=body.slice(cut+1);
+  if(kind==='request')post('notice','request',peerLabel(value)+' · 연결 요청');
   if(kind==='calling'||kind==='request')return waiting(id,value,kind==='request');
   if(kind==='connected'&&id===pending)return openVpn(id,...value.split('|'));
   const a=link;
@@ -285,9 +334,16 @@ function vpnMessage({data}){
 }
 if(native){
   show('tabs');show('vpnHelp');
+  show('settingsBtn');
+  window.openPrefs=$('settingsBtn').onclick=()=>{if(!$('settings').open)$('settings').showModal()};
+  $('settingsClose').onclick=()=>$('settings').close();
+  $('autoToggle').onchange=e=>post('pref','auto',e.target.checked?'1':'0');
+  $('startupToggle').onchange=e=>post('pref','startup',e.target.checked?'1':'0');
+  $('openFolder').onclick=()=>post('pref','folder','1');
   native.addEventListener('message',vpnMessage);
   function switchMode(on){
     if(vpn===on)return;
+    clearTimeout(retryVpn);post('pref','vpn',on?'1':'0');
     vpn=on;lastStats='';clearRoster();
     $('tabVpn').setAttribute('aria-pressed',String(on));$('tabDirect').setAttribute('aria-pressed',String(!on));
     screen(on?'vpn':'start');set('mode',on?'Radmin VPN':'WebRTC · P2P');
@@ -389,7 +445,7 @@ function cancel(dir,remote=false,why=''){
     rx=null;f.writer?.abort().catch(()=>{});f.parts=[];
   }else{tx=null;f.run=null}
   if(!remote)send({cmd:dir==='rx'?'reject':'stop',id:f.id,why});
-  if(why)log(why);
+  if(why){log(why);if(f.auto)post('notice','failed',f.name+' · '+why)}
   if(view==='transfer')render();
 }
 function offer(f){
@@ -413,13 +469,18 @@ $('drop').ondrop=e=>{
   if(e.dataTransfer.files.length!==1||e.dataTransfer.items[0]?.webkitGetAsEntry?.()?.isDirectory)return err('파일을 한 개씩 선택하세요.');
   selected(e.dataTransfer.files[0]);
 };
-async function accept(f,disk,resume=false){
+async function accept(f,disk,resume=false,auto=false){
   const a=link;
   if(!a||rx!==f||!['offered','resume'].includes(f.phase))return;
   err();f.phase='saving';render();
   try {
     if(!resume){
-      if(disk){
+      if(auto){
+        f.writer=autoWriter(f);f.auto=true;
+        await f.writer.begin();
+        if(rx!==f){await f.writer.abort().catch(()=>{});return}
+        if(link!==a){await f.writer.abort().catch(()=>{});f.writer=null;return}
+      }else if(disk){
         const handle=await window.showSaveFilePicker({suggestedName:f.name});
         if(link!==a||rx!==f)return;
         const stream=await handle.createWritable();
@@ -433,6 +494,10 @@ async function accept(f,disk,resume=false){
     f.started??=performance.now();f.phase='active';f.ack=f.offset;resetRate(f);render();
     send({cmd:'ok',id:f.id,offset:f.offset},a);
   }catch(e){
+    if(auto){
+      f.writer?.abort().catch(()=>{});f.writer=null;f.auto=false;
+      if(rx===f)post('notice','failed','받을 위치를 직접 선택하세요.');
+    }
     if(link!==a||rx!==f)return;
     f.phase='offered';render();
     if(e.name!=='AbortError')err('저장 위치를 열 수 없습니다. 다른 폴더나 다운로드를 선택하세요.');
@@ -501,6 +566,7 @@ async function finish(a,f,m){
   }catch{if(rx===f){cancel('rx',false,'저장 실패');err('파일을 저장하지 못했습니다.')}return}
   if(rx!==f){if(url)URL.revokeObjectURL(url);return}
   rx=null;done.set(f.id,digest);record(f,'rx',digest,url);render();
+  if(f.auto)post('notice','saved',f.name+' · '+size(f.size));
   if(send({cmd:'done',id:f.id,hash:digest},a))note(url?'검증 완료 · 다운로드를 눌러 저장하세요.':'검증과 저장이 완료됐습니다.');
 }
 async function onPacket(a,data){
@@ -513,11 +579,17 @@ async function onPacket(a,data){
     const name=m.name.replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/[. ]+$/,'')||'file';
     if(done.has(m.id))return send({cmd:'done',id:m.id,hash:done.get(m.id)});
     if(rx&&rx.id===m.id&&rx.phase==='held'&&rx.size===m.size&&rx.name===name){
-      rx.phase=rx.hash?'resume':'offered';render();return;
+      rx.phase=rx.hash?'resume':'offered';render();
+      if(native)post('notice','file','다시 전송 요청 · '+name);
+      if(automatic&&(!rx.hash||rx.auto))await accept(rx,true,!!rx.hash,!rx.hash);
+      return;
     }
     if(rx){send({cmd:'reject',id:m.id,why:'busy'});return}
-    if(m.size>ramLimit&&!window.showSaveFilePicker){send({cmd:'reject',id:m.id,why:'large'});err('128 MiB를 넘는 파일은 PC용 Chrome 또는 Edge에서 받으세요.');return}
-    rx={id:m.id,name,size:m.size,offset:0,phase:'offered'};err();render();note('파일 수신 요청이 도착했습니다.');return;
+    if(m.size>ramLimit&&!window.showSaveFilePicker&&!automatic){send({cmd:'reject',id:m.id,why:'large'});err('128 MiB를 넘는 파일은 PC용 Chrome 또는 Edge에서 받으세요.');return}
+    rx={id:m.id,name,size:m.size,offset:0,phase:'offered'};err();render();note('파일 수신 요청이 도착했습니다.');
+    if(native)post('notice','file',(automatic?'자동 수신 · ':'')+name+' · '+size(m.size));
+    if(automatic)await accept(rx,true,false,true);
+    return;
   }
   if(rx&&rx.id===m.id){
     if(m.cmd==='stop'){cancel('rx',true);note('상대방이 전송을 취소했습니다.');return}

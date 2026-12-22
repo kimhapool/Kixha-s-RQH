@@ -119,12 +119,28 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:580px){.body{padding:22px 18px 24px}.scene{height:152px}.scene.tight{height:84px}.scene.tight>svg{width:200px}header{padding:18px 0}.wordmark{font-size:21px}.brand{width:31px;height:31px}.chip{font-size:12px}h1{font-size:22px}#start .actions{flex-direction:column}#start .actions>button{width:100%;min-height:52px}button,.button{padding:10px 12px;font-size:14px}.small{min-height:42px;font-size:13px}textarea{font-size:16px}.title{flex-wrap:wrap}.footline{margin-top:12px}.actions{gap:8px}.tools{gap:6px}#stats{gap:8px 14px}.entry{flex-wrap:wrap}.entry .space{min-width:96px}.body .row{gap:8px}dialog{padding:17px}.file .symbol{padding:8px}}
 @media(prefers-color-scheme:dark){:root{--paper:#101520;--art:#182338;--white:#171f2d;--line:#344258;--ink:#eff4ff;--soft:#b2c1d8;--blue:#94baff;--deep:#1540ac;--mesh:#2b4164;--tint:#233656;--bad:#ff9b9b;--ok:#61dab2}.primary{background:#2759ce}.scene{color-scheme:dark}}
+#settings{width:min(92vw,466px)}
+#settings .title{margin-bottom:10px}
+.option{display:flex;align-items:center;gap:14px;min-height:75px;border-top:1px solid var(--line);padding:14px 0;font-size:15px;font-weight:600;margin:0}
+.option small{display:block;font-weight:400;margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.switch{width:46px;height:26px;appearance:none;flex:none;background:#687893;border-radius:16px;cursor:pointer;margin:0;padding:3px}
+.switch:checked{background:#225ae2}
+.switch:before{content:"";display:block;border-radius:100%;width:20px;height:20px;background:white;transition:transform .16s ease-out}
+.switch:checked:before{transform:translateX(20px)}
+.switch:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+#settingsError:empty{display:none}
+#settingsError{color:var(--bad);font-size:14px;margin-top:6px}
+#settings h2{font-size:21px}
+#autoFlag{color:var(--ok);font-weight:600}
+@media(prefers-reduced-motion:reduce){.switch:before{transition:none}}
+@media(max-width:440px){header{gap:4px}header button.icon{padding:6px}.wordmark{gap:5px;font-size:18px}.brand{width:26px;height:26px}header .chip{font-size:11px;gap:4px}}
 </style>
 </head>
 <body>
 <header>
 <div class="wordmark"><svg class="brand" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#225ae2"/><path fill="none" stroke="white" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" d="M9 15h21l-6-6m7 16H10l6 6"/></svg>Sidewire</div>
 <div class="space"></div><span class="chip" id="state" role="status">연결 전</span>
+<button id="settingsBtn" class="icon" aria-label="설정" title="설정" data-i="settings" hidden></button>
 <button id="how" class="icon" aria-label="사용 방법" data-i="help"></button>
 </header>
 <main>
@@ -198,10 +214,19 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 </article>
 <div class="footline"><button class="small" id="diagnose" data-i="pulse">연결 진단</button><div class="space"></div><span class="muted" id="mode">WebRTC · P2P</span></div>
 </main>
-<footer><span>Sidewire 1.1.0</span><span>Powered By Kixha</span></footer>
+<footer><span>Sidewire 1.2.0</span><span id="autoFlag" hidden>자동 수신 켜짐</span><span>Powered By Kixha</span></footer>
+<dialog id="settings" aria-labelledby="settingsTitle">
+<div class="title"><h2 id="settingsTitle">설정</h2><button class="icon" id="settingsClose" data-i="x" aria-label="닫기"></button></div>
+<label class="option"><span class="space">Windows 시작 시 자동 실행<small>로그인하면 트레이에서 시작합니다.</small></span><input class="switch" role="switch" type="checkbox" id="startupToggle"></label>
+<label class="option"><span class="space">수락 없이 받기<small>연결한 상대의 파일만 자동 저장합니다.<br>연결 요청은 직접 수락합니다.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
+<div class="option"><span class="space">자동 수신 폴더<small id="folderPath" dir="auto"></small></span><button class="small" id="openFolder">폴더 열기</button></div>
+<div id="settingsError" role="alert"></div>
+</dialog>
 <dialog id="dialog"><div class="title"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="닫기" data-i="x"></button></div>
 <section id="manual">
 <div id="vpnHelp" hidden>
+<h3>Windows에서 계속 받기</h3>
+<p>창을 닫으면 트레이에서 대기합니다. 종료하려면 트레이 아이콘을 우클릭하세요. 요청 알림을 누르면 창이 열립니다. 설정에서 자동 실행과 파일 자동 수신을 변경할 수 있습니다.</p>
 <h3>Radmin VPN · Windows EXE</h3>
 <ol><li>두 PC를 같은 라드민 네트워크에 연결하고 양쪽에서 <b>Radmin VPN</b> 탭을 선택하세요.</li>
 <li>라드민 창을 열어 두면 멤버 이름과 네트워크를 불러옵니다. 최근 응답한 멤버만 표시됩니다. ‘전송 불가’는 라드민에서만 응답한 경우입니다. 방화벽이 응답을 막으면 온라인이어도 보이지 않을 수 있습니다.</li>

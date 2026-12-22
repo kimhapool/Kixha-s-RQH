@@ -1,10 +1,20 @@
 # Sidewire
 
-Sidewire 1.1.0 transfers files between two people without router port forwarding. Both people can send and receive at the same time. Choose an invitation code for WebRTC or find a teammate on an existing Radmin VPN network.
+Sidewire 1.2.0 transfers files between two people without router port forwarding. Both people can send and receive at the same time. Choose an invitation code for WebRTC or find a teammate on an existing Radmin VPN network.
 
 - [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the unsigned Windows app, standalone HTML, Korean guide and WebView2 notices. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire-Windows.zip).
 - [source/](./source/) contains the matching C# and JavaScript sources, [build instructions](./source/BUILD.md) and tests.
 - [한국어 사용법](./source/사용법.txt) covers setup, transfer limits and troubleshooting.
+
+## Background receiving on Windows
+
+Version 1.2.0 stays in the system tray when you minimize or close the window. Click the tray icon to restore it or right-click and choose **종료** to quit. Quit the previous copy before updating. Click a Windows notification to view an incoming connection or file request.
+
+On first launch the EXE adds a shortcut to the current user's Startup folder. At sign-in it starts in the tray and remembers your last connection mode. Turn off **Windows 시작 시 자동 실행** in Settings before removing the app.
+
+**수락 없이 받기** is off by default. Turn it on to save files from a connected peer automatically in **Downloads → Sidewire**. This setting persists across connections and restarts. Only connect to people you trust. Radmin connection requests still require approval. Sidewire checks each file before saving and adds a number to duplicate names.
+
+![Windows settings for startup and automatic receiving](./source/docs/settings.png)
 
 ## Send a file
 
@@ -12,7 +22,7 @@ Sidewire 1.1.0 transfers files between two people without router port forwarding
 2. Choose a connection method.
    - **일반 P2P** — Select **초대 만들기** and send the invitation privately. The other person selects **초대받기**, pastes it and selects **응답 만들기**. Paste their reply and select **연결하기**. Codes can contain IP addresses. WebRTC uses Cloudflare STUN and has no TURN fallback.
    - **Radmin VPN** — Join the same Radmin VPN network, open the member list and select the **Radmin VPN** tab in both Windows apps. Select **연결** beside an available peer. The other person selects **연결 수락**. Discovery uses UDP 43867 and the TLS connection uses TCP 43867.
-3. Compare the eight characters shown under **확인 번호** over a trusted voice call. Disconnect if they differ. Pick a file or drop it into the transfer window. The recipient must approve each file.
+3. Compare the eight characters shown under **확인 번호** over a trusted voice call. Disconnect if they differ. Pick a file or drop it into the transfer window. The recipient approves each file unless automatic receiving is enabled.
 4. Use **저장 위치 선택** for large files. **다운로드로 받기** keeps files up to 128 MiB in memory until you click **다운로드**. Wait for the SHA-256 check to finish.
 
 ![Radmin VPN tab with sample members and availability](./source/docs/radmin.png)

@@ -11,6 +11,7 @@ class NativeCheck {
     static Type surface;
     static string dir;
     static string target;
+    static string suite=Path.GetFullPath("native-"+Guid.NewGuid().ToString("N"));
     public static void Download(object sender,object e){
         e.GetType().GetProperty("ResultFilePath").SetValue(e,target,null);
         e.GetType().GetProperty("Handled").SetValue(e,true,null);
@@ -30,10 +31,13 @@ class NativeCheck {
     }
     static async Task<Form> Create(string n){
         string home=Path.Combine(dir,"web");
-        var f=(Form)Activator.CreateInstance(surface,new object[]{Path.GetFullPath(n),home,Path.Combine(home,"Sidewire.html")});
+        var f=(Form)Activator.CreateInstance(surface,new object[]{Path.Combine(suite,n),home,Path.Combine(home,"Sidewire.html")});
         f.ShowInTaskbar=false;f.Opacity=0;
         var handle=f.Handle;
-        surface.GetMethod("StartBrowser",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(f,new object[]{f,EventArgs.Empty});
+        if(n=="wv-ra"||n=="wv-rb")SetTestAddress(f,n=="wv-ra"?"127.0.0.2":"127.0.0.3",n=="wv-ra"?"127.0.0.3":"127.0.0.2");
+        surface.GetField("background",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(f,true);
+        surface.GetMethod("SetVisibleCore",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(f,new object[]{true});
+        if(f.Visible)throw new Exception("Startup became visible");
         Console.WriteLine("visible "+f.Visible+" "+f.Handle+" "+System.Threading.SynchronizationContext.Current);
         for(int i=0;i<80;i++){
             if(f.IsDisposed)throw new Exception("Window closed on startup");
@@ -64,6 +68,42 @@ class NativeCheck {
         field.FieldType.GetField("Broadcast").SetValue(card,System.Net.IPAddress.Parse(peer));
         field.SetValue(f,card);
     }
+    static int Notices(Form f){
+        var d=Field(f,"desk");return (int)d.GetType().GetField("notices").GetValue(d);
+    }
+    static async Task VerifyDesktop(Form f,Form g){
+        var root=(string)Field(g,"root");string lnk=Path.Combine(root,"Sidewire.lnk");
+        if(!File.Exists(lnk))throw new Exception("no startup shortcut");
+        await Until(g,"q('startupToggle').checked&&!q('autoToggle').checked");
+        await Eval(g,"q('settingsBtn').click();q('startupToggle').click();q('autoToggle').click()");
+        await Until(g,"!q('autoFlag').hidden");
+        if(File.Exists(lnk)||!File.Exists(Path.Combine(root,"auto.enabled")))throw new Exception("preferences");
+        await Eval(g,"q('startupToggle').click();q('settingsClose').click()");
+        await Task.Delay(250);
+        if(!File.Exists(lnk))throw new Exception("startup on");
+        var closing=new FormClosingEventArgs(CloseReason.UserClosing,false);
+        surface.GetMethod("ClosingCheck",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(g,new object[]{g,closing});
+        if(!closing.Cancel||g.IsDisposed||g.Visible)throw new Exception("close to tray");
+        int before=Notices(g);
+        var folder=Path.Combine(root,"Sidewire");
+        File.WriteAllText(Path.Combine(folder,"auto.bin"),"untouched");
+        await Eval(f,"{const dt=new DataTransfer(),buf=new Uint8Array(5242999);buf.fill(87);dt.items.add(new File([buf],'auto.bin'));q('picker').files=dt.files;q('picker').dispatchEvent(new Event('change'))}");
+        await Until(g,"q('entries').innerText.includes('auto (1).bin')");
+        await Until(f,"q('tx').hidden");
+        var data=File.ReadAllBytes(Path.Combine(folder,"auto (1).bin"));
+        if(data.Length!=5242999||!Array.TrueForAll(data,x=>x==87)||File.ReadAllText(Path.Combine(folder,"auto.bin"))!="untouched"||Directory.GetFiles(folder,"*.part").Length!=0||Notices(g)<before+2)throw new Exception("auto receive");
+        if(await Eval(f,"q('mode').textContent.includes('DTLS')")=="true"){
+            await Eval(f,"{const proto=RTCDataChannel.prototype,orig=proto.send;proto.send=function(v){if(typeof v==='string'&&v.includes('\"cmd\":\"end\"')){const m=JSON.parse(v);m.hash='wrong';v=JSON.stringify(m);proto.send=orig}return orig.call(this,v)};const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(560000)],'broken.bin'));q('picker').files=dt.files;q('picker').dispatchEvent(new Event('change'))}");
+            await Until(g,"q('rx').hidden&&q('problem').textContent.length>0");
+            await Until(f,"q('tx').hidden");
+            for(int i=0;i<50&&Directory.GetFiles(folder,"*.part").Length!=0;i++)await Task.Delay(100);
+            if(File.Exists(Path.Combine(folder,"broken.bin"))||Directory.GetFiles(folder,"*.part").Length!=0)throw new Exception("corrupt file saved");
+            Console.WriteLine("PASS incorrect digest discarded including temporary file");
+        }
+        await Eval(g,"q('autoToggle').click()");
+        await Until(g,"q('autoFlag').hidden");
+        Console.WriteLine("PASS hidden startup, startup shortcut toggle, close, file notifications, auto-receive, no overwrite "+folder);
+    }
     static async Task Run(){
         var a=await Create("wv-a");
         var b=await Create("wv-b");
@@ -77,6 +117,7 @@ class NativeCheck {
         string answer=await Eval(b,"q('localCode').value");
         await Eval(a,"q('remoteCode').value="+answer+";q('apply').click()");
         await Transfer(a,b);
+        await VerifyDesktop(a,b);
         await Eval(a,"q('leave').click()");
         await Until(b,"!q('start').hidden");
         a.Dispose();b.Dispose();
@@ -90,6 +131,7 @@ class NativeCheck {
         foreach(var f in new Form[]{a,b})await Until(f,"!!document.querySelector('.peer.ready button')");
         await Eval(a,"document.querySelector('.peer.ready button').click()");
         await Until(b,"!q('vpnRequest').hidden");
+        if(Notices(b)<1)throw new Exception("no request notification");
         await Eval(b,"q('vpnDecline').click()");
         foreach(var f in new Form[]{a,b})await Until(f,"q('vpnRequest').hidden&&!q('vpn').hidden&&!!document.querySelector('.peer.ready button')");
         Console.WriteLine("Request declined; dialing again");
@@ -118,6 +160,7 @@ class NativeCheck {
             await Until(b,"document.querySelector('#entries .entry').title.includes('"+expected+"')");
         }
         Console.WriteLine("PASS native TLS resume 12 MiB and independent SHA-256");
+        await VerifyDesktop(a,b);
         await Eval(b,"q('leave').click()");
         foreach(var f in new Form[]{a,b}){
             await Until(f,"!q('vpn').hidden&&q('vpnRequest').hidden");

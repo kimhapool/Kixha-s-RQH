@@ -10,8 +10,8 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Sidewire")]
 [assembly: AssemblyProduct("Sidewire")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 static class Sidewire {
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string id);
@@ -58,16 +58,27 @@ static class Sidewire {
             Directory.CreateDirectory(bin);
             Extract(Path.Combine(bin,"WebView2Loader.dll"),Read(arch+".dll"));
             if(args.Length==1&&args[0]=="--extract-only")return;
-            try {Run(root,bin,site,path);}
-            catch(Exception){Process.Start(path);}
+            bool background=Array.IndexOf(args,"--background")>=0;
+            try {Run(root,bin,site,path,background);}
+            catch(Exception){if(!background)Process.Start(path);}
         }catch(Exception e){
             MessageBox.Show("Sidewire.html을 Edge 또는 Chrome에서 열어 주세요.\n"+e.Message,"Sidewire");
         }
     }
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static void Run(string root,string bin,string site,string path){
-        CoreWebView2Environment.SetLoaderDllFolderPath(bin);
-        Application.Run(new SideWindow(root,site,path));
+    static void Run(string root,string bin,string site,string path,bool background){
+        bool first;
+        using(var wake=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,@"Local\Kixha.Sidewire.Show",out first)){
+            if(!first){if(!background)wake.Set();return;}
+            CoreWebView2Environment.SetLoaderDllFolderPath(bin);
+            using(var f=new SideWindow(root,site,path)){
+                f.Configure(background);
+                var registration=System.Threading.ThreadPool.RegisterWaitForSingleObject(wake,delegate(object state,bool timedOut){
+                    try{f.BeginInvoke(new Action(f.RestoreWindow));}catch(InvalidOperationException){}
+                },null,-1,false);
+                try{Application.Run(f);}finally{registration.Unregister(null);}
+            }
+        }
     }
 }
 class SideWindow:Form {
@@ -90,6 +101,25 @@ class SideWindow:Form {
     const string home="https://app.sidewire.test/Sidewire.html";
     Radmin vpn;
     VpnCard testAdapter=null;
+    Desktop desk;
+    bool exiting,background,started,hiddenTip;
+    int generation;
+    public void Configure(bool hidden){
+        background=hidden;
+        desk=new Desktop(root,false);
+        var h=Handle;
+    }
+    protected override void SetVisibleCore(bool value){
+        if(value&&background&&!started){
+            background=false;
+            base.SetVisibleCore(false);
+            BeginInvoke(new Action(()=>StartBrowser(this,EventArgs.Empty)));return;
+        }
+        base.SetVisibleCore(value);
+    }
+    void SendSettings(bool first){
+        browser.CoreWebView2.PostWebMessageAsString(desk.Settings(first));
+    }
     void StopVPN(){
         var old=vpn;vpn=null;
         if(old!=null)Radmin.Background(old.Dispose);
@@ -98,9 +128,21 @@ class SideWindow:Form {
         if(!loaded||e.Source!=home)return;
         string msg;
         try{msg=e.TryGetWebMessageAsString();}catch{return;}
-        if(String.IsNullOrEmpty(msg)||msg.Length>50000)return;
+        if(String.IsNullOrEmpty(msg)||msg.Length>360000)return;
         string[] part=msg.Split(new[]{'\t'},3);
         if(part.Length!=3)return;
+        if(part[0]=="pref"){desk.Set(part[1],part[2]=="1");SendSettings(false);return;}
+        if(part[0]=="notice"){desk.Notice(tray,part[1],part[2]);return;}
+        if(part[0].StartsWith("disk-")){
+            int page=generation;
+            desk.Queue(part[0].Substring(5),part[1].Split('-')[0],part[2],delegate(string result){
+                try{BeginInvoke(new Action(delegate{
+                    if(!IsDisposed&&loaded&&page==generation)browser.CoreWebView2.PostWebMessageAsString("disk\t"+part[1]+"\t"+result);
+                }));}catch(InvalidOperationException){}
+            });
+            return;
+        }
+        if(msg.Length>50000)return;
         if(part[0]=="stop"){StopVPN();return;}
         if(part[0]=="start"){
             if(vpn!=null){vpn.Handle("refresh","","");return;}
@@ -133,13 +175,18 @@ class SideWindow:Form {
         Icon=IconAt(32);
         browser.Dock=DockStyle.Fill;Controls.Add(browser);
         menu.Items.Add("Sidewire 열기",null,(s,e)=>RestoreWindow());
-        menu.Items.Add("종료",null,(s,e)=>Close());
+        menu.Items.Add("받은 파일 열기",null,(s,e)=>{desk.Set("folder",true);if(loaded)SendSettings(false);});
+        menu.Items.Add("설정",null,(s,e)=>{RestoreWindow();if(loaded)browser.ExecuteScriptAsync("window.openPrefs()");});
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("종료",null,(s,e)=>{exiting=true;Close();});
         tray.ContextMenuStrip=menu;tray.Text="Sidewire · P2P 파일 전송";
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)RestoreWindow();};
+        tray.BalloonTipClicked+=(s,e)=>RestoreWindow();
+        Resize+=(s,e)=>{if(started&&WindowState==FormWindowState.Minimized)Hide();};
         Shown+=StartBrowser;
         FormClosing+=ClosingCheck;
     }
-    void RestoreWindow(){
+    internal void RestoreWindow(){
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Show();Activate();BringToFront();
     }
@@ -150,7 +197,7 @@ class SideWindow:Form {
         small=IconAt(16*dpi/96);big=IconAt(32*dpi/96);notification=IconAt(16*sys/96);
         SendMessage(Handle,0x80,IntPtr.Zero,small.Handle);
         SendMessage(Handle,0x80,new IntPtr(1),big.Handle);
-        tray.Icon=notification;tray.Visible=Visible;
+        tray.Icon=notification;tray.Visible=desk!=null&&!desk.IsTest;
         if(oldSmall!=null)oldSmall.Dispose();
         if(oldBig!=null)oldBig.Dispose();
         if(oldTray!=null)oldTray.Dispose();
@@ -160,7 +207,10 @@ class SideWindow:Form {
         if((msg.Msg==0x02E0||msg.Msg==0x007E)&&IsHandleCreated&&!IsDisposed)UpdateIcons();
     }
     async void StartBrowser(object sender,EventArgs e){
+        if(started)return;
+        started=true;
         try{
+            if(desk==null)desk=new Desktop(root,true);
             UpdateIcons();
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(root,"Profile"));
             if(IsDisposed)return;
@@ -168,9 +218,9 @@ class SideWindow:Form {
             if(IsDisposed)return;
             var web=browser.CoreWebView2;
             web.SetVirtualHostNameToFolderMapping("app.sidewire.test",site,CoreWebView2HostResourceAccessKind.Deny);
-            web.NavigationStarting+=(s,n)=>{if(!String.Equals(n.Uri,home,StringComparison.OrdinalIgnoreCase)){n.Cancel=true;return;}loaded=false;StopVPN();};
+            web.NavigationStarting+=(s,n)=>{if(!String.Equals(n.Uri,home,StringComparison.OrdinalIgnoreCase)){n.Cancel=true;return;}loaded=false;generation++;desk.Reset();StopVPN();};
             web.NewWindowRequested+=(s,n)=>{n.Handled=true;};
-            web.NavigationCompleted+=(s,n)=>{if(n.IsSuccess)loaded=true;};
+            web.NavigationCompleted+=(s,n)=>{if(n.IsSuccess){loaded=true;SendSettings(true);}};
             web.WebMessageReceived+=Bridge;
             web.Settings.AreHostObjectsAllowed=false;
             web.Settings.IsStatusBarEnabled=false;
@@ -181,7 +231,13 @@ class SideWindow:Form {
         }
     }
     async void ClosingCheck(object sender,FormClosingEventArgs e){
-        if(safeToClose||!loaded||e.CloseReason==CloseReason.WindowsShutDown)return;
+        if(safeToClose||e.CloseReason==CloseReason.WindowsShutDown||e.CloseReason==CloseReason.TaskManagerClosing)return;
+        if(!exiting&&e.CloseReason==CloseReason.UserClosing){
+            e.Cancel=true;Hide();
+            if(!hiddenTip&&desk!=null){desk.Notice(tray,"tray","트레이에서 계속 실행 중입니다. 아이콘을 우클릭하면 종료할 수 있습니다.");hiddenTip=true;}
+            return;
+        }
+        if(!loaded)return;
         e.Cancel=true;
         if(checking)return;
         checking=true;
@@ -189,11 +245,12 @@ class SideWindow:Form {
         try{warn=await browser.ExecuteScriptAsync("!!window.sidewirePending?.()")!="false";}catch{}
         if(IsDisposed)return;
         checking=false;
-        if(warn&&MessageBox.Show(this,"전송 중이거나 아직 내려받지 않은 파일이 있습니다. 창을 닫을까요?","Sidewire",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(warn){RestoreWindow();if(MessageBox.Show(this,"전송 중이거나 아직 내려받지 않은 파일이 있습니다. Sidewire를 종료할까요?","Sidewire",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){exiting=false;return;}}
         safeToClose=true;BeginInvoke(new Action(Close));
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
-        StopVPN();
+        loaded=false;StopVPN();
+        if(desk!=null)desk.Dispose();
         tray.Visible=false;tray.Dispose();menu.Dispose();
         if(small!=null)small.Dispose();if(big!=null)big.Dispose();if(notification!=null)notification.Dispose();
         base.OnFormClosed(e);

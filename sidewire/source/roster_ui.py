@@ -7,6 +7,21 @@ with sync_playwright() as p:
        addEventListener:(n,f)=>window.push=(k,v)=>f({data:k+'\\tlocal\\t'+v}),
        postMessage:s=>commands.push(s)}""")
     a.goto('https://app.sidewire.test/Sidewire.html')
+    a.evaluate("""push('prefs',JSON.stringify({automatic:false,autostart:true,folder:'다운로드\\\\Sidewire',error:'',initial:true}))""")
+    a.click('#settingsBtn')
+    a.wait_for_timeout(650)
+    shot(a,'settings-light')
+    a.click('#autoToggle')
+    assert a.evaluate('commands.pop()')=='pref\tauto\t1'
+    a.evaluate("""push('prefs',JSON.stringify({automatic:true,autostart:true,folder:'다운로드\\\\Sidewire',error:''}))""")
+    a.set_viewport_size(dict(width=360,height=680))
+    a.emulate_media(color_scheme='dark')
+    a.wait_for_timeout(250)
+    shot(a,'settings-dark')
+    assert a.evaluate("document.querySelector('#settings').clientWidth>=document.querySelector('#settings').scrollWidth")
+    a.click('#settingsClose')
+    a.set_viewport_size(dict(width=874,height=792))
+    a.emulate_media(color_scheme='light')
     a.click('#tabVpn')
     assert a.evaluate("commands.pop()")== 'start\t\t'
     def publish(rows):
