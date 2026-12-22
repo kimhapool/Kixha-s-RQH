@@ -51,7 +51,57 @@ public static class Hands {
                path[floor-1]==999||path[floor]==999)return 0;
             return Math.IEEERemainder(path[floor]-path[floor-1],360);
         }
+        // A repeating staircase and a reversing switchback can have the same
+        // rhythm. Use absolute turns, so rotations and reflections do not change it.
+        // A cell starts at two consecutive quarter turns and ends at the next bend.
+        var strokes=new int[notes.Length];
+        if(path!=null&&limit>=6){
+            int Cell(int start){
+                if(start+2>=notes.Length)return 0;
+                int floor=notes[start].Floor;
+                bool Quarter(int f)=>Math.Abs(Math.Abs(Turn(f))-90)<=8;
+                if(!Quarter(floor)||!Quarter(floor+1))return 0;
+                double a=Gap(start+1),b=Gap(start+2),beat=a+b;
+                if(Math.Min(a,b)<1||beat>110||Math.Abs(a-b)>.16*beat)return 0;
+                int size=0;
+                while(start+size<notes.Length){
+                    int j=start+size;
+                    if(notes[j].Floor!=floor+size||!Plain(j))break;
+                    if(size>=2){
+                        if(floor+size<path.Length&&path[floor+size]==999)return 0;
+                        if(Math.Abs(Turn(floor+size))>8)break;
+                        if(size>=3&&Math.Abs(Gap(j)-beat)>beat*.25)return 0;
+                    }
+                    if(++size>6)return 0;
+                }
+                return size is 3 or 5 or 6?size:0;
+            }
+            var cells=new int[notes.Length];
+            for(int i=0;i<notes.Length;i++)cells[i]=Cell(i);
+            bool Connected(int i){
+                if(i>=notes.Length||cells[i]==0)return false;
+                int next=i+cells[i];
+                if(next>=notes.Length||cells[next]==0||
+                   notes[next].Floor!=notes[i].Floor+cells[i])return false;
+                double beat=Gap(i+1)+Gap(i+2);
+                return Math.Abs(Gap(next)-beat)<=beat*.3;
+            }
+            for(int i=0;i<notes.Length;){
+                if(!Connected(i)){i++;continue;}
+                int end=i;
+                while(Connected(end))end+=cells[end];
+                end+=cells[end];
+                while(i<end){
+                    int count=cells[i];
+                    if(count==3&&i+3<end&&cells[i+3]==3)count=6;
+                    strokes[i]=count;
+                    Array.Fill(strokes,-1,i+1,count-1);
+                    i+=count;
+                }
+            }
+        }
         for(int j=1;j<notes.Length;j++){
+            if(strokes[j-1]!=0||strokes[j]!=0)continue;
             if(!Plain(j-1)||!Plain(j))continue;
             double gap=Gap(j),before=Gap(j-1),after=Gap(j+1);
             int floor=notes[j-1].Floor;
@@ -109,12 +159,13 @@ public static class Hands {
         // needs three mirrored fingers, even if its opening interval suggests eight keys.
         var restart=new bool[notes.Length];
         for(int start=0;start<notes.Length;){
+            if(strokes[start]>0){start+=strokes[start];continue;}
             if(!Plain(start)||Accent(start+1)){
                 start+=Plain(start)&&Accent(start+1)&&Plain(start+1)?2:1;
                 continue;
             }
             int end=start+1;
-            while(end<notes.Length&&Plain(end)&&!Accent(end+1)&&!Accent(end)&&Gap(end)<58)end++;
+            while(end<notes.Length&&strokes[end]==0&&Plain(end)&&!Accent(end+1)&&!Accent(end)&&Gap(end)<58)end++;
             int cursor=start;
             while(cursor<end){
                 int width=widths[cursor];
@@ -174,14 +225,14 @@ public static class Hands {
         // and four lower keys instead of cutting off a 16-note sweep at column three.
         var dense=new int[notes.Length];
         for(int j=notes.Length-1;j>=0;j--){
-            if(!Plain(j))continue;
+            if(!Plain(j)||strokes[j]!=0)continue;
             dense[j]=1;
             if(j+1<notes.Length&&Gap(j+1)<=23.08&&(!Accent(j+2)||Gap(j+2)<.05)&&
                (!Accent(j+1)||Gap(j+1)<.05))dense[j]+=dense[j+1];
         }
 
         var choices=new List<(int at, Hit[] alternative)>();
-        var wide=new bool[notes.Length];
+        var planned=new bool[notes.Length];
         bool Layout(int start,int count,bool multitap,bool outer,Span<int> slots,Span<double> times){
             int half=count/2;
             var fingers=Sweep(half,outer);
@@ -231,7 +282,7 @@ public static class Hands {
             int first=hits.Count;
             for(int j=0;j<count;j++){
                 int index=multitap?start:start+j;
-                wide[index]=true;
+                planned[index]=true;
                 Emit(index,inner?times[j]:altTimes[j],inner?slots[j]:altSlots[j]);
             }
             if(inner&&outer&&notes[start].Hold<=0){
@@ -244,14 +295,46 @@ public static class Hands {
             return true;
         }
 
+        // Plan the whole figure before touching a key. A five-note cell uses
+        // three keys on one hand and two on the other, then changes lead hand.
+        bool TryInward(int start,int count){
+            Span<int> slots=stackalloc int[6];
+            Span<double> times=stackalloc double[6];
+            int fingers=(count+1)/2;
+            bool rollMode=mode==StrokeMode.Rolls;
+            for(int k=0;k<count;k++){
+                bool lead=rollMode?k<fingers:k%2==0;
+                int depth=rollMode?(lead?k:k-fingers):k/2;
+                int span=lead?fingers:count/2;
+                slots[k]=Slot(span-1-depth,lead?right:!right);
+                times[k]=notes[start+k].Time;
+            }
+            if(mode==StrokeMode.Paired){
+                for(int k=0;k+1<count;k+=2){
+                    double gap=(times[k+1]-times[k])/rate;
+                    double shift=Math.Clamp((gap-6)*.5,0,12)*rate;
+                    times[k]+=shift;times[k+1]-=shift;
+                }
+            }
+            for(int k=0;k<count;k++)if(!Available(slots[k],times[k]))return false;
+            for(int k=0;k<count;k++){
+                planned[start+k]=true;
+                Emit(start+k,times[k],slots[k]);
+            }
+            if(count%2!=0)right=!right;
+            rank=roll=lastHalf=0;second=false;
+            return true;
+        }
+
         for(int i=0;i<notes.Length;){
+            if(strokes[i]>0&&TryInward(i,strokes[i])){i+=strokes[i];continue;}
             var n=notes[i];
             double gap=Gap(i+1);
             bool single=n.Taps==1&&n.Hold<=0;
             bool nextSingle=i+1<notes.Length&&notes[i+1].Taps==1&&notes[i+1].Hold<=0;
             bool accent=single&&nextSingle&&Accent(i+1);
             bool fast=gap<=60000d/1900&&gap>0&&(Gap(i)<=34||Gap(i+2)<=34);
-            bool pair=mode==StrokeMode.Paired&&single&&nextSingle&&fast&&!accent&&!Accent(i+2);
+            bool pair=mode==StrokeMode.Paired&&single&&nextSingle&&strokes[i+1]<=0&&fast&&!accent&&!Accent(i+2);
             int half=widths[i]/2;
             if(pair)half=Math.Max(half,widths[i+1]/2);
             if(restart[i]||half!=lastHalf||Gap(i)>500){
@@ -335,12 +418,12 @@ public static class Hands {
         }
         // Keep complete adjacent outside-in pairs together across changes in width.
         // A soft preference for a rested finger must not punch a hole in a sweep.
-        var wideFloors=notes.Where((_,j)=>wide[j]).Select(n=>n.Floor).ToHashSet();
+        var plannedFloors=notes.Where((_,j)=>planned[j]).Select(n=>n.Floor).ToHashSet();
         int Mirrored(int j){
             if(j+1>=hits.Count)return -1;
             var a=hits[j];var b=hits[j+1];
             if(a.IsHold||b.IsHold||a.Floor==b.Floor||a.Key%8>=4||(a.Key^b.Key)!=8||
-               b.Time-a.Time>=58*rate||wideFloors.Contains(a.Floor)||wideFloors.Contains(b.Floor))return -1;
+               b.Time-a.Time>=58*rate||plannedFloors.Contains(a.Floor)||plannedFloors.Contains(b.Floor))return -1;
             return a.Key%8;
         }
         Array.Fill(reserved,double.NegativeInfinity);
