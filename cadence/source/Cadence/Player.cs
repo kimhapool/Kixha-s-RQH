@@ -33,7 +33,7 @@ public class Player {
     public double Position;
     public readonly bool[] Pressed=new bool[16];
     public StrokeMode Mode=StrokeMode.Paired;
-    public int LengthFactor=5;
+    public int LengthFactor=Hands.DefaultLength;
     public Action<int,bool,double> Observe;
     public bool Preview;
     public bool Manual;

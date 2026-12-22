@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence 1.2.3 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
+Cadence 1.2.4 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
 
 - [Cadence-Windows.zip](./Cadence-Windows.zip) includes the unsigned self-contained app, the UMM mod ZIP, a Korean guide, notices, and silent 72-note and 148-note test levels. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/cadence/Cadence-Windows.zip).
 - [source/](./source/) contains the C# projects, [build instructions](./source/BUILD.md) and chart tests.
@@ -14,15 +14,15 @@ Cadence 1.2.3 is a Windows x64 practice tool for local A Dance of Fire and Ice c
 4. The app distinguishes left/right Alt, Ctrl and Shift, main/keypad Enter, and navigation/keypad keys. Tab, backslash and Esc can be bound. Windows, IMEs, game shortcuts and keyboard firmware may consume certain inputs or perform their usual actions.
 5. The two configurable presets approximate the [Jipper](https://adofaiwiki.com/w/Jipper) and [Snow](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4) inward styles. Snow also uses staircases in the grouped mode based on an [earlier description](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4?uuid=734ab7a4-48b3-400b-8d79-17e760cac50c). Hand preference and transitions are estimates.
 
-## Fingering in 1.2.3
+## Fingering in 1.2.4
 
-In passages using fewer than eight keys, the planner prefers to spread taps across nearby fingers when a key approaches 500 BPM. This preference never delays a tap or stops playback. Eight or more keys have no such limit. In a 16-key run the hands play on opposite rows and trade rows after each inward sweep. Longer presses overlap until just before a key is needed again. Ordinary taps in two-key passages are capped at 150 ms. Holds retain their chart duration.
+In passages using fewer than eight keys, the planner prefers to spread taps across nearby fingers when a key approaches 500 BPM. This preference never delays a tap or stops playback. Eight or more keys have no such limit. In a 16-key run the fingers work inward in vertical pairs. Number the rows 1–8 and 9–16. The first group pairs 1+9 with 8+16, followed by 2+10 with 7+15, 3+11 with 6+14 and 4+12 with 5+13. At a 16-key limit, 12-note runs alternate between adding the outer four and the inner four bottom keys to the full top row. Ordinary taps in two-key passages are capped at 150 ms. Holds retain their chart duration.
 
 Short inward runs use the central keys when available. A six-note run uses 2+7, 3+6, 4+5 and a four-note run uses 3+6, 4+5. A held or recently pressed key can change the assignment.
 
 With at least eight slots enabled, sustained 2,000 BPM uses the top row. Numbering the keys from left to right, **양손 동타** plays 1+8, 2+7, 3+6, 4+5 at a nominal 6 ms separation. **양손 교대** keeps original note times. **한 손씩** groups the fingers by hand, inspired by the overlapping presses visible in [Jipper’s Hello (BPM) 2021 video](https://www.youtube.com/watch?v=Cerqvur1e6o&t=12s). These are approximations. Isolated accents use adjacent keys on the next hand, such as 5, 4, 5+6.
 
-**길이** scales ordinary presses from ×1 to ×5. At 2,000 BPM this gives 17.7–88.5 ms. Retriggers, modifier combinations and the end of playback can shorten a press. The preview shows the actual down state. Settings → **보조 키 배열 사용** switches between two independent layouts. Cadence Link 1.1.0 is unchanged.
+**길이** scales ordinary presses from ×1 to ×5. The default ×2 targets 76 ms across tempos. Each step corresponds to 38 ms. Retriggers, modifier combinations and the end of playback can shorten a press. The preview shows the actual down state. Settings → **보조 키 배열 사용** switches between two independent layouts. Cadence Link 1.1.0 is unchanged.
 
 ![Cadence chart view](./source/Cadence.png)
 

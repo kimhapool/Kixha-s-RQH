@@ -32,7 +32,7 @@ foreach(bool snow in new[]{true,false}){
         for(int i=0;i<h.Length;i++){
             Check(h[i].Key==Mirror(expected[i%8]),"2000 BPM direction");
             Check(original[i].Time==stream[i].Time&&original[i].Key==h[i].Key,"natural timing");
-            Check(Math.Abs(h[i].Duration-88.5)<.001,"5x");
+            Check(Math.Abs(h[i].Duration/rate-76)<.001,"consistent x2");
             if(i%2==1)Check(Math.Abs(h[i].Time-h[i-1].Time-6*rate)<.001,"pair timing");
         }
         var mix=stream.Select((n,i)=>n with{Time=i/5*120+(new int[]{0,15,30,60,90})[i%5]}).ToArray();

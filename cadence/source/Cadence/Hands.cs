@@ -17,13 +17,21 @@ public static class Hands {
     const double ComfortableGap=60000d/500;
     public const double TwoKeyMs=150;
 
+    public const int DefaultLength=2;
+    // At 800–900 BPM the original two-key press was 38 ms before scaling.
+    const double BasePressMs=38;
+    static readonly int[] Full=[3,7,2,6,1,5,0,4], Outer=[3,7,2,6,1,0],
+        Inner=[3,2,1,5,0,4], Ten=[3,2,1,0,4], Fourteen=[3,2,6,1,5,0,4];
+    static int[] Sweep(int half,bool outer)=>half switch{
+        8=>Full,7=>Fourteen,6=>outer?Outer:Inner,_=>Ten
+    };
+
     static int Finger(int rank,int half){
-        int top=Math.Min(half,4);
-        return rank<top ? top-1-rank : 4+half-1-rank;
+        return half<=4?half-1-rank:Sweep(half,false)[rank];
     }
 
     public static Hit[] Plan(Note[] notes,bool snow,double rate,int limit,
-        StrokeMode mode=StrokeMode.Paired,int length=5,Key[] keys=null){
+        StrokeMode mode=StrokeMode.Paired,int length=DefaultLength,Key[] keys=null){
         if(notes.Length==0)return [];
         if(rate<=0||!double.IsFinite(rate)||limit<2||limit>16||limit%2!=0)throw new ArgumentOutOfRangeException();
         length=Math.Clamp(length,1,5);
@@ -108,13 +116,12 @@ public static class Hands {
         bool Available(int key,double at)=>reserved[key]<=at;
         bool Rested(int key,double at)=>previousHit[key]<0||
             at-hits[previousHit[key]].Time>=(ComfortableGap-1e-6)*rate;
-        // The two hands sweep inward on different rows, then exchange rows.
-        int Slot(int f,bool hand,int half)=>(hand?8:0)+(half==8&&hand!=snow?f^4:f);
+        int Slot(int f,bool hand)=>(hand?8:0)+f;
         void Shorten(int j,double until){
             var old=hits[j];
             if(old.Time+old.Duration>until)hits[j]=old with{Duration=Math.Max(0,until-old.Time)};
         }
-        void Emit(int i,double at,int key,double beat=0){
+        void Emit(int i,double at,int key){
             var n=notes[i];
             int prev=previousHit[key];
             if(prev>=0&&!hits[prev].IsHold){
@@ -122,12 +129,7 @@ public static class Hands {
                 double delta=at-hits[prev].Time;
                 Shorten(prev,at-Math.Min(6*rate,delta*.2));
             }
-            double interval=beat>0?beat:Math.Min(Gap(i),Gap(i+1));
-            double original=Math.Clamp(interval*.59,1,38);
-            // Keys in a 16-key rotation can overlap for several note intervals.
-            // The next actual use of this key still trims the release above.
-            if(widths[i]==16)original=Math.Max(original,Math.Clamp(interval*1.3,6.8,20));
-            double duration=n.Hold>0?n.Hold:original*rate*length;
+            double duration=n.Hold>0?n.Hold:BasePressMs*rate*length;
             bool capped=n.Hold<=0&&widths[i]==2;
             if(capped)duration=Math.Min(duration,TwoKeyMs*rate);
             reserved[key]=n.Hold>0?at+n.Hold:Math.BitIncrement(at);
@@ -139,7 +141,7 @@ public static class Hands {
             int target=Finger(preferred,half),fallback=-1;
             for(int k=0;k<limit/2;k++){
                 int f=k<=target?target-k:k;
-                int a=Slot(f,firstRight,half),b=Slot(f,!firstRight,half);
+                int a=Slot(f,firstRight),b=Slot(f,!firstRight);
                 if(!Available(a,at)||pair&&!Available(b,other))continue;
                 if(half>=4||Rested(a,at)&&(!pair||Rested(b,other)))return f;
                 if(fallback<0)fallback=f;
@@ -147,6 +149,63 @@ public static class Hands {
             // At the configured key limit, keep the beat instead of blocking the map.
             return fallback;
         }
+        // Read a dense run once, so a 12-note ending can use all eight top keys
+        // and four lower keys instead of cutting off a 16-note sweep at column three.
+        var dense=new int[notes.Length];
+        for(int j=notes.Length-1;j>=0;j--){
+            if(!Plain(j))continue;
+            dense[j]=1;
+            if(j+1<notes.Length&&Gap(j+1)<=23.08&&
+               (!Accent(j+1)||Gap(j+1)<.05))dense[j]+=dense[j+1];
+        }
+
+        bool outerNext=true;
+        bool TrySweep(int start,int count,bool multitap){
+            int half=count/2;
+            if(half<5||half>limit/2||count%2!=0)return false;
+            bool outer=half==6&&limit==16&&outerNext;
+            var fingers=Sweep(half,outer);
+            Span<int> slots=stackalloc int[16];
+            Span<double> times=stackalloc double[16];
+            int p=0;
+            for(int k=0;k<half;){
+                // One finger can strike both rows in its column. Keep the two
+                // downs together, then move to the matching finger across the board.
+                int group=k+1<half&&fingers[k+1]==fingers[k]+4?2:1;
+                int from=p;
+                for(int side=0;side<2;side++)
+                for(int a=0;a<group;a++){
+                    slots[p]=Slot(fingers[k+a],side==0?right:!right);
+                    times[p]=notes[multitap?start:start+p].Time;
+                    p++;
+                }
+                if(!multitap&&mode==StrokeMode.Paired){
+                    // Approach the centre without reversing notes or shifting by more than 12 ms.
+                    double left=times[from],last=times[p-1];
+                    double middle=(left+last)*.5;
+                    double spacing=Math.Min((times[p-1]-times[from])/(p-from-1),rate*(group==2?1.5:6));
+                    for(int j=from;j<p;j++){
+                        double target=middle+(j-(from+p-1)*.5)*spacing;
+                        if(group==2){
+                            // Keep the upper and lower key of a finger close even when
+                            // both hands cannot fit around the midpoint in one frame.
+                            if(j<from+2)target=Math.Min(target,left+12*rate+(j-from)*spacing);
+                            else target=Math.Max(target,last-12*rate-(p-1-j)*spacing);
+                        }
+                        times[j]+=Math.Clamp(target-times[j],-12*rate,12*rate);
+                    }
+                }
+                k+=group;
+            }
+            for(int j=0;j<count;j++){
+                if(!Available(slots[j],times[j])||j>0&&times[j]<times[j-1])return false;
+            }
+            for(int j=0;j<count;j++)Emit(multitap?start:start+j,times[j],slots[j]);
+            if(half==6&&limit==16)outerNext=!outer;
+            rank=roll=0;second=false;
+            return true;
+        }
+
         for(int i=0;i<notes.Length;){
             var n=notes[i];
             double gap=Gap(i+1);
@@ -163,9 +222,18 @@ public static class Hands {
                 lastHalf=half;
             }
 
+            if(n.Taps>=10&&TrySweep(i,n.Taps,true)){i++;continue;}
+            if(dense[i]>=10&&limit>=10){
+                int available=Math.Min(dense[i],Math.Min(limit,widths[i]));
+                if(dense[i]>=12&&limit>=12&&notes[i+11].Time==n.Time)
+                    available=dense[i]>=16&&limit==16&&notes[i+15].Time==n.Time?16:12;
+                else if(dense[i]==24&&available>=12)available=12;
+                int count=available&~1;
+                if(count>=10&&TrySweep(i,count,false)){i+=count;continue;}
+            }
+
             if(accent||n.Taps>1){
                 int count=accent?2:n.Taps;
-                double beat=accent?Math.Min(Gap(i),Gap(i+2)):0;
                 double shift=accent&&mode!=StrokeMode.Alternating?Math.Max(0,(gap-4)/2)*rate:0;
                 // From centre out: 5-4-(5+6), or 4-5-(4+3). Keep the next turn on the other hand.
                 int taken=0;
@@ -176,7 +244,7 @@ public static class Hands {
                         int index=accent?i+taken:i;
                         double at=notes[index].Time+(taken==0?shift:-shift);
                         if(!Available(start+f,at))continue;
-                        Emit(index,at,start+f,beat);taken++;
+                        Emit(index,at,start+f);taken++;
                     }
                 }
                 if(taken<count)throw new InvalidDataException($"타일 {n.Floor}의 동타에 쓸 키가 부족합니다. 최대 키 수를 늘려 주세요.");
@@ -191,8 +259,8 @@ public static class Hands {
                 if(second){rank=(rank+1)%half;second=false;}
                 int f=Find(rank,half,right,true,t1,t2);
                 if(f>=0){
-                    Emit(i,t1,Slot(f,right,half));
-                    Emit(i+1,t2,Slot(f,!right,half));
+                    Emit(i,t1,Slot(f,right));
+                    Emit(i+1,t2,Slot(f,!right));
                     rank=(rank+1)%half;
                     i+=2;continue;
                 }
@@ -206,7 +274,7 @@ public static class Hands {
                 finger=Find(step,half,right,false,n.Time,0);
                 if(finger<0)throw new InvalidDataException($"타일 {n.Floor}에서 홀드 또는 동시 입력에 쓸 키가 부족합니다.");
             }
-            Emit(i,n.Time,Slot(finger,right,half));
+            Emit(i,n.Time,Slot(finger,right));
             if(grouped&&half==8){
                 // Two fingers per hand before passing the same pair to the opposite hand.
                 rank=(rank+1)%half;

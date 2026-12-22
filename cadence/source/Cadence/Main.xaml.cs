@@ -14,7 +14,7 @@ public partial class Main:Window {
     static readonly string[] Modes=["양손 동타","양손 교대","한 손씩"];
     class Options {
         public StrokeMode Mode{get;set;}=StrokeMode.Paired;
-        public int LengthFactor{get;set;}=5;
+        public int LengthFactor{get;set;}=Hands.DefaultLength;
         public bool Snow{get;set;}
         public bool Manual{get;set;}
         public bool Credit{get;set;}=true;
