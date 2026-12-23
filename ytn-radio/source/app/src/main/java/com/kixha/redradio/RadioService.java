@@ -64,6 +64,9 @@ public final class RadioService extends MediaLibraryService {
     @Override public void onCreate(){
         super.onCreate();
         active=this;
+        DefaultMediaNotificationProvider notifications = new DefaultMediaNotificationProvider.Builder(this).build();
+        notifications.setSmallIcon(R.drawable.signal);
+        setMediaNotificationProvider(notifications);
         try (var in = getAssets().open("cover.jpg"); var bytes = new java.io.ByteArrayOutputStream()){
             byte[] buf=new byte[8192];
             int n;

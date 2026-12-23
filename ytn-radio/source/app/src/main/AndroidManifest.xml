@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-    <application android:label="YTN 라디오" android:icon="@drawable/icon" android:theme="@style/Radio"
+    <application android:label="YTN 라디오" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Radio"
         android:usesCleartextTraffic="false" android:allowBackup="false" android:hardwareAccelerated="true">
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
         <meta-data android:name="androidx.car.app.TintableAttributionIcon" android:resource="@drawable/signal"/>
