@@ -1,6 +1,10 @@
-# CODA 0.6.0 · Windows x64
+# CODA 0.6.1 · Windows x64
 
 CODA is an independent Rust desktop client for YouTube Music. It is a modified version of [Aeri / ytm-rs](https://github.com/grapedjuice/ytm-rs/tree/6e67f0aea9128295ff818fbf3ec492e43b587427) by grapedjuice and contributors. It has no affiliation with YouTube or Google.
+
+## 0.6.1
+
+기본 CODA 아이콘을 투명한 리본 모양으로 변경했습니다. 16~256픽셀 사이의 20개 크기를 포함하고, 20픽셀 이하와 40픽셀 이하에는 별도 도형을 사용합니다. 기존에 선택한 다른 아이콘은 유지됩니다.
 
 ## 시작하기
 

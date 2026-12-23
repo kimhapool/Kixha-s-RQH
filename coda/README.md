@@ -1,10 +1,14 @@
 # CODA
 
-CODA 0.6.0 is a native Windows x64 YouTube Music desktop client written in Rust. The Night and Day player places album previews to either side of the current song, with a waveform, queue and synchronized lyrics. The artwork and recommendations come from the current session.
+CODA 0.6.1 is a native Windows x64 YouTube Music desktop client written in Rust. The Night and Day player places album previews to either side of the current song, with a waveform, queue and synchronized lyrics. The artwork and recommendations come from the current session.
 
 - [Download the Windows installer](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/coda/CODA-Setup-x64.exe) for a per-user installation.
 - [Download CODA-Windows.zip](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/coda/CODA-Windows.zip) for a portable copy. Extract it to a writable folder and launch CODA.exe. Keep portable.txt with the executable.
 - [source/](./source/) contains complete corresponding source, the [Korean guide and build instructions](./source/CODA.md), [license](./source/LICENSE), [service information](./source/PRIVACY.md), Windows installer script and Rust tests. Package sizes and SHA-256 digests are in [releases.json](./releases.json).
+
+## Windows icon
+
+The default CODA mark uses three vector masters for 20 Windows icon sizes, including a 36 px entry for 150% taskbar scaling. The installer, shortcuts, tray and app window use the same artwork. Custom icon choices are preserved.
 
 ## Device playlists
 
