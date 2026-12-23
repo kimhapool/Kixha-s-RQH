@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' version '8.13.0' }
+
+android {
+    namespace 'com.kixha.redradio'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.kixha.redradio'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    if (System.getenv('RED_STORE')) {
+        signingConfigs {
+            production {
+                storeFile file(System.getenv('RED_STORE'))
+                storePassword System.getenv('RED_PASS')
+                keyAlias 'redradio'
+                keyPassword System.getenv('RED_PASS')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.production
+    }
+}
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer-hls:1.9.2'
+    implementation 'androidx.media3:media3-session:1.9.2'
+    implementation 'org.jsoup:jsoup:1.18.3'
+}

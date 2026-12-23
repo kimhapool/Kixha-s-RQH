@@ -1,0 +1,9 @@
+<resources>
+    <style name="Radio" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#210b11</item>
+        <item name="android:colorAccent">#ff9e9a</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarColor">#10080c</item>
+    </style>
+</resources>
