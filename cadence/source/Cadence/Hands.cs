@@ -10,7 +10,7 @@ public static class Hands {
         Key.J,Key.K,Key.L,Key.OemSemicolon,Key.M,Key.OemComma,Key.OemPeriod,Key.OemQuestion];
 
     public static int Width(double bpm)=>bpm switch{
-        <=1000.000001=>2, <=1450=>4, <1900=>6, <=2600=>8, <=3200=>10, <=3650=>12, <3999.99=>14, _=>16
+        <=1000.000001=>2, <=1450=>4, <1900=>6, <2450=>8, <2700=>9, <3100=>10, <3750=>12, _=>16
     };
 
     // A preference for spreading slow patterns, never a deadline for the player.
@@ -21,9 +21,9 @@ public static class Hands {
     // At 800–900 BPM the original two-key press was 38 ms before scaling.
     const double BasePressMs=38;
     static readonly int[] Full=[3,7,2,6,1,5,0,4], Outer=[3,7,2,6,1,0],
-        Inner=[3,2,1,5,0,4], Ten=[3,2,1,0,4], Fourteen=[3,2,6,1,5,0,4];
+        Top=[3,2,1,0], Inner=[3,2,1,5,0,4], Ten=[3,2,1,0,4], Fourteen=[3,2,6,1,5,0,4];
     static int[] Sweep(int half,bool outer)=>half switch{
-        8=>Full,7=>Fourteen,6=>outer?Outer:Inner,_=>Ten
+        8=>Full,7=>Fourteen,6=>outer?Outer:Inner,5=>Ten,_=>Top
     };
 
     static int Finger(int rank,int half){
@@ -41,9 +41,80 @@ public static class Hands {
         var widths=new int[notes.Length];
         double Gap(int i)=>i<=0||i>=notes.Length?1e9:(notes[i].Time-notes[i-1].Time)/rate;
 
-        // A U-turn can have a short diagonal or two right angles. Both ends of
-        // the connector form one stroke when it subdivides the local beat.
         bool Plain(int i)=>notes[i].Taps==1&&notes[i].Hold<=0;
+        // Measure the rate of playable notes, including both halves of bends.
+        // Ten intervals cover two five-note turns. A short, even sprint also
+        // qualifies on its own. Explicit chords and holds split a phrase.
+        var rush=new double[notes.Length];
+        var remaining=new int[notes.Length];
+        double Tempo(int first,int last)=>60000d*rate*(last-first)/(notes[last].Time-notes[first].Time);
+        var clusters=new int[notes.Length];
+        if(limit>=8){
+            bool Link(int j)=>j>0&&j<notes.Length&&Plain(j-1)&&Plain(j)&&
+                Gap(j-1)>=.05&&Gap(j+1)>=.05&&Gap(j) is >=.05 and <=62;
+            // Mark whole fast plateaus first. A following burst must not pull
+            // the last two beats of a slower staircase into its own average.
+            for(int a=0;a<notes.Length;){
+                int b=a;
+                while(Link(b+1)&&Gap(b+1)<=16)b++;
+                if(b-a>=7){
+                    for(int j=a;j<=b;j++){
+                        int first=Math.Clamp(j-4,a,b-7);
+                        rush[j]=Tempo(first,first+7);
+                    }
+                }
+                a=b+1;
+            }
+            // A train of very short connectors separated by long steps is a
+            // sequence of adjacent two-key strokes, passed between hands.
+            for(int a=0;a+7<notes.Length;){
+                int b=a;
+                while(b+1<notes.Length&&Link(b+1)&&rush[b]==0&&rush[b+1]==0&&Gap(b+1)<=11&&
+                      (b==a||Link(b)&&Gap(b)>=3*Gap(b+1))&&Gap(b+2)>=3*Gap(b+1))b+=2;
+                if(b-a>=8&&Tempo(a,b-2)>=1999.99){
+                    for(int j=a;j<b;j++){clusters[j]=b-j;rush[j]=Tempo(a,b-2);}
+                    a=b;
+                }else a=Math.Max(a+1,b);
+            }
+            for(int a=0;a<notes.Length;){
+                if(rush[a]>0||!Plain(a)||Gap(a)<.05||Gap(a+1)<.05){a++;continue;}
+                int b=a;
+                while(Link(b+1)&&rush[b+1]==0)b++;
+                if(b-a>=7){
+                    int span=Math.Min(10,b-a);
+                    for(int j=a;j<=b;j++){
+                        int first=Math.Clamp(j-span/2,a,b-span);
+                        double bpm=Tempo(first,first+span);
+                        int sustained=0;
+                        for(int t=first+1;t<=first+span;t++)if(Gap(t)<=34)sustained++;
+                        if(bpm>=1999.99&&sustained>=span/2)rush[j]=bpm;
+                    }
+                    // Retain straight runs right up to a rest or a change in rhythm.
+                    for(int j=a;j+7<=b;j++){
+                        double min=double.MaxValue,max=0;
+                        for(int t=j+1;t<=j+7;t++){
+                            double g=Gap(t);
+                            min=Math.Min(min,g);max=Math.Max(max,g);
+                        }
+                        if(max>min*1.12||Tempo(j,j+7)<1999.99)continue;
+                        Array.Fill(rush,Tempo(j,j+7),j,8);
+                    }
+                    for(int j=a+1;j<b;j++)
+                        if(rush[j]==0&&rush[j-1]>0&&rush[j+1]>0&&Tempo(j-1,j+1)>1800)
+                            rush[j]=Math.Min(rush[j-1],rush[j+1]);
+                }
+                a=b+1;
+            }
+            for(int j=0;j<notes.Length;){
+                if(rush[j]==0){j++;continue;}
+                int end=j+1;
+                while(end<notes.Length&&rush[end]>0&&Gap(end)<=62&&
+                      (clusters[j]>0)==(clusters[end]>0))end++;
+                if(end-j<7&&rush[j]<3750)Array.Clear(rush,j,end-j);
+                else for(int t=j;t<end;t++)remaining[t]=end-t;
+                j=end;
+            }
+        }
         var bends=new bool[notes.Length];
         var accents=new bool[notes.Length];
         double Turn(int floor){
@@ -66,6 +137,7 @@ public static class Hands {
                 int size=0;
                 while(start+size<notes.Length){
                     int j=start+size;
+                    if(rush[j]>0)break;
                     if(notes[j].Floor!=floor+size||!Plain(j))break;
                     if(size>=2){
                         if(floor+size<path.Length&&path[floor+size]==999)return 0;
@@ -101,7 +173,7 @@ public static class Hands {
             }
         }
         for(int j=1;j<notes.Length;j++){
-            if(strokes[j-1]!=0||strokes[j]!=0)continue;
+            if(rush[j]>0||rush[j-1]>0||strokes[j-1]!=0||strokes[j]!=0)continue;
             if(!Plain(j-1)||!Plain(j))continue;
             double gap=Gap(j),before=Gap(j-1),after=Gap(j+1);
             int floor=notes[j-1].Floor;
@@ -128,6 +200,7 @@ public static class Hands {
         for(int i=0;i<notes.Length;i++){
             double interval=Math.Min(Pulse(i),Pulse(i+1));
             int width=Width(60000/Math.Max(.001,interval));
+            if(width==9)width=8; // Odd cycles are only used in sustained runs.
             // Use a second row only for sustained speed. Short fills continue the top-row cycle.
             if(width>8){
                 int run=0;
@@ -159,13 +232,14 @@ public static class Hands {
         // needs three mirrored fingers, even if its opening interval suggests eight keys.
         var restart=new bool[notes.Length];
         for(int start=0;start<notes.Length;){
+            if(remaining[start]>0){start+=remaining[start];continue;}
             if(strokes[start]>0){start+=strokes[start];continue;}
             if(!Plain(start)||Accent(start+1)){
                 start+=Plain(start)&&Accent(start+1)&&Plain(start+1)?2:1;
                 continue;
             }
             int end=start+1;
-            while(end<notes.Length&&strokes[end]==0&&Plain(end)&&!Accent(end+1)&&!Accent(end)&&Gap(end)<58)end++;
+            while(end<notes.Length&&rush[end]==0&&strokes[end]==0&&Plain(end)&&!Accent(end+1)&&!Accent(end)&&Gap(end)<58)end++;
             int cursor=start;
             while(cursor<end){
                 int width=widths[cursor];
@@ -215,7 +289,8 @@ public static class Hands {
                 int f=k<=target?target-k:k;
                 int a=Slot(f,firstRight),b=Slot(f,!firstRight);
                 if(!Available(a,at)||pair&&!Available(b,other))continue;
-                if(half>=3||Rested(a,at)&&(!pair||Rested(b,other)))return f;
+                if((half>=3&&(snow||mode!=StrokeMode.Paired||pair||previousHit[a]<0||
+                   at-hits[previousHit[a]].Time>=55*rate))||Rested(a,at)&&(!pair||Rested(b,other)))return f;
                 if(fallback<0)fallback=f;
             }
             // At the configured key limit, keep the beat instead of blocking the map.
@@ -225,7 +300,7 @@ public static class Hands {
         // and four lower keys instead of cutting off a 16-note sweep at column three.
         var dense=new int[notes.Length];
         for(int j=notes.Length-1;j>=0;j--){
-            if(!Plain(j)||strokes[j]!=0)continue;
+            if(!Plain(j)||strokes[j]!=0||rush[j]>0)continue;
             dense[j]=1;
             if(j+1<notes.Length&&Gap(j+1)<=23.08&&(!Accent(j+2)||Gap(j+2)<.05)&&
                (!Accent(j+1)||Gap(j+1)<.05))dense[j]+=dense[j+1];
@@ -233,54 +308,93 @@ public static class Hands {
 
         var choices=new List<(int at, Hit[] alternative)>();
         var planned=new bool[notes.Length];
-        bool Layout(int start,int count,bool multitap,bool outer,Span<int> slots,Span<double> times){
+        // Jipper's outer fingers travel together. The centre finger finishes
+        // the gesture before the opposite hand takes over.
+        bool HandGroups()=>mode==StrokeMode.Rolls||(!snow&&mode==StrokeMode.Paired);
+        void RollTimes(Span<double> times,int first,int end){
+            if(end-first<3)return;
+            // Leave the last attack of the hand on the beat.
+            double mid=(times[first]+times[end-2])*.5;
+            for(int j=first;j<end-1;j++)
+                times[j]+=Math.Clamp((mid-times[j])*.55,-10*rate,10*rate);
+        }
+        bool Layout(int start,int count,bool multitap,bool outer,Span<int> slots,Span<double> times,int take,bool soft){
             int half=count/2;
             var fingers=Sweep(half,outer);
             int p=0;
-            for(int k=0;k<half;){
-                // One finger can strike both rows in its column. Keep the two
-                // downs together, then move to the matching finger across the board.
-                int group=k+1<half&&fingers[k+1]==fingers[k]+4?2:1;
-                int from=p;
-                for(int side=0;side<2;side++)
-                for(int a=0;a<group;a++){
-                    slots[p]=Slot(fingers[k+a],side==0?right:!right);
-                    times[p]=notes[multitap?start:start+p].Time;
-                    p++;
-                }
-                if(!multitap&&mode==StrokeMode.Paired){
-                    // Approach the centre without reversing notes or shifting by more than 12 ms.
-                    double left=times[from],last=times[p-1];
-                    double middle=(left+last)*.5;
-                    double spacing=Math.Min((times[p-1]-times[from])/(p-from-1),rate*(group==2?1.5:6));
-                    for(int j=from;j<p;j++){
-                        double target=middle+(j-(from+p-1)*.5)*spacing;
-                        if(group==2){
-                            // Keep the upper and lower key of a finger close even when
-                            // both hands cannot fit around the midpoint in one frame.
-                            if(j<from+2)target=Math.Min(target,left+12*rate+(j-from)*spacing);
-                            else target=Math.Max(target,last-12*rate-(p-1-j)*spacing);
-                        }
-                        times[j]+=Math.Clamp(target-times[j],-12*rate,12*rate);
+            if(HandGroups()&&!multitap&&count<=12){
+                // The centre finger trails the outer roll. Keep the other
+                // fingers overlapping while passing the phrase to the other hand.
+                for(int side=0;side<2;side++){
+                    int first=p;
+                    int extraSide=previousHit[Slot(4,right)]<=previousHit[Slot(4,!right)]?0:1;
+                    int size=half+(count==9&&side==extraSide?1:0);
+                    for(int a=0;a<size&&p<take;a++,p++){
+                        int f=count==9&&a==4?4:fingers[a];
+                        slots[p]=Slot(f,side==0?right:!right);
+                        times[p]=notes[start+p].Time;
+                    }
+                    RollTimes(times,first,p);
+                    // Bring vertical neighbours together on the same finger.
+                    for(int j=first+1;j<p;j++)if(slots[j]==slots[j-1]+4){
+                        double gap=times[j]-times[j-1];
+                        double spare=Math.Min(notes[start+j-1].Time+12*rate-times[j-1],
+                            times[j]-notes[start+j].Time+12*rate);
+                        double shift=Math.Max(0,Math.Min(spare,(gap-4*rate)/2));
+                        times[j-1]+=shift;times[j]-=shift;
                     }
                 }
-                k+=group;
+            }else {
+                for(int k=0;k<half&&p<take;){
+                    // One finger can strike both rows in its column. Keep the two
+                    // downs together, then move to the matching finger across the board.
+                    int group=k+1<half&&fingers[k+1]==fingers[k]+4?2:1;
+                    int from=p;
+                    for(int side=0;side<2;side++)
+                    for(int a=0;a<group&&p<take;a++){
+                        slots[p]=Slot(fingers[k+a],side==0?right:!right);
+                        times[p]=notes[multitap?start:start+p].Time;
+                        p++;
+                    }
+                    if(!multitap&&mode==StrokeMode.Paired&&p-from>1){
+                        // Approach the centre without reversing notes or shifting by more than 12 ms.
+                        double left=times[from],last=times[p-1];
+                        double middle=(left+last)*.5;
+                        double budget=(soft?7:12)*rate;
+                        double spacing=Math.Min((times[p-1]-times[from])/(p-from-1),rate*(group==2?(soft?4:1.5):6));
+                        for(int j=from;j<p;j++){
+                            double target=middle+(j-(from+p-1)*.5)*spacing;
+                            if(group==2&&p-from==4){
+                                // Keep the upper and lower key of a finger close even when
+                                // both hands cannot fit around the midpoint in one frame.
+                                if(j<from+2)target=Math.Min(target,left+budget+(j-from)*spacing);
+                                else target=Math.Max(target,last-budget-(p-1-j)*spacing);
+                            }
+                            times[j]+=Math.Clamp(target-times[j],-budget,budget);
+                        }
+                    }
+                    k+=group;
+                }
+                if(count==9&&take==9){
+                    slots[8]=Slot(4,right);times[8]=notes[start+8].Time;
+                }
             }
-            for(int j=0;j<count;j++){
+            for(int j=0;j<take;j++){
                 if(!Available(slots[j],times[j])||j>0&&times[j]<times[j-1])return false;
             }
             return true;
         }
-        bool TrySweep(int start,int count,bool multitap){
-            if(count<10||count>limit||count%2!=0)return false;
+        bool TrySweep(int start,int count,bool multitap,int take=0,bool soft=false){
+            if(count<8||count>limit||count%2!=0&&(count!=9||multitap))return false;
+            if(take==0)take=count;
             Span<int> slots=stackalloc int[16],altSlots=stackalloc int[16];
             Span<double> times=stackalloc double[16],altTimes=stackalloc double[16];
-            bool choose=count==12&&limit==16;
-            bool inner=Layout(start,count,multitap,false,slots,times);
-            bool outer=choose&&Layout(start,count,multitap,true,altSlots,altTimes);
+            bool choose=count==12&&take==12&&limit==16;
+            bool inner=Layout(start,count,multitap,false,slots,times,take,soft);
+            bool outer=choose&&Layout(start,count,multitap,true,altSlots,altTimes,take,soft);
             if(!inner&&!outer)return false;
             int first=hits.Count;
-            for(int j=0;j<count;j++){
+            for(int j=0;j<take;j++){
                 int index=multitap?start:start+j;
                 planned[index]=true;
                 Emit(index,inner?times[j]:altTimes[j],inner?slots[j]:altSlots[j]);
@@ -291,29 +405,50 @@ public static class Hands {
                     alternative[j]=hits[first+j] with{Time=altTimes[j],Key=altSlots[j]};
                 choices.Add((first,alternative));
             }
-            rank=roll=0;second=false;
+            if(HandGroups()&&count<=12&&!multitap)right=hits[^1].Key<8;
+            else if(take%2!=0)right=!right;
+            rank=roll=lastHalf=0;second=false;
             return true;
         }
 
         // Plan the whole figure before touching a key. A five-note cell uses
         // three keys on one hand and two on the other, then changes lead hand.
-        bool TryInward(int start,int count){
-            Span<int> slots=stackalloc int[6];
-            Span<double> times=stackalloc double[6];
-            int fingers=(count+1)/2;
-            bool rollMode=mode==StrokeMode.Rolls;
+        bool TryInward(int start,int count,int width=0){
+            Span<int> slots=stackalloc int[8];
+            Span<double> times=stackalloc double[8];
+            if(width==0)width=count;
+            int fingers=(width+1)/2;
+            bool rollMode=mode==StrokeMode.Rolls||width==8&&HandGroups();
             for(int k=0;k<count;k++){
                 bool lead=rollMode?k<fingers:k%2==0;
                 int depth=rollMode?(lead?k:k-fingers):k/2;
-                int span=lead?fingers:count/2;
+                int span=lead?fingers:width/2;
                 slots[k]=Slot(span-1-depth,lead?right:!right);
                 times[k]=notes[start+k].Time;
             }
-            if(mode==StrokeMode.Paired){
+            bool groupedPairs=clusters[start]>0;
+            if(groupedPairs){
+                for(int k=0;k<count;k++)
+                    slots[k]=Slot(3-k%2-2*(k/4),((k/2)%2==0)?right:!right);
+            }else if(rollMode&&width==8){
+                RollTimes(times,0,Math.Min(count,4));
+                RollTimes(times,4,count);
+            }
+            if(mode==StrokeMode.Paired&&(!rollMode||groupedPairs)){
                 for(int k=0;k+1<count;k+=2){
                     double gap=(times[k+1]-times[k])/rate;
                     double shift=Math.Clamp((gap-6)*.5,0,12)*rate;
                     times[k]+=shift;times[k+1]-=shift;
+                }
+            }
+            // A pickup such as 1,2 can precede 2+7. Reverse the lead of
+            // the entire figure so that the transition reads 1,2,7,2.
+            if(count>=4&&hits.Count>0&&hits[^1].Key==slots[0]&&Gap(start)<60){
+                bool free=true;
+                for(int k=0;k<count;k++)if(!Available(slots[k]^8,times[k]))free=false;
+                if(free){
+                    for(int k=0;k<count;k++)slots[k]^=8;
+                    right=!right;
                 }
             }
             for(int k=0;k<count;k++)if(!Available(slots[k],times[k]))return false;
@@ -321,12 +456,69 @@ public static class Hands {
                 planned[start+k]=true;
                 Emit(start+k,times[k],slots[k]);
             }
-            if(count%2!=0)right=!right;
+            if(rollMode||groupedPairs)right=slots[count-1]<8;
+            else if(count%2!=0)right=!right;
             rank=roll=lastHalf=0;second=false;
             return true;
         }
 
         for(int i=0;i<notes.Length;){
+            if(remaining[i]>0){
+                int left=remaining[i];
+                if(HandGroups()&&hits.Count>0&&Gap(i)<65&&
+                   (hits[^1].Key%8==3||hits[^1].Key%8==7))
+                    right=hits[^1].Key<8;
+                // Choose the width for the whole gesture, ignoring a single
+                // short gap at the boundary. Never restart on a partial pair.
+                double bpm=rush[i];
+                if(left>=8&&bpm<3750&&clusters[i]==0){
+                    int span=Math.Min(10,left-1);
+                    bpm=Math.Max(2000,Tempo(i,i+span));
+                }
+                int width=Math.Min(limit,Width(bpm));
+                int take=Math.Min(left,width);
+                if(width<16&&limit==16&&clusters[i]==0)
+                    for(int k=1;k<take;k++){
+                        if(rush[i+k]>=3750&&left-k>=8&&rush[i+k+7]>=3750){take=k;break;}
+                    }
+                if(width==16&&bpm>=3750&&left>=10){
+                    int fastCount=1;
+                    while(fastCount<take&&rush[i+fastCount]>=3750)fastCount++;
+                    if(fastCount<=4){
+                        bpm=Tempo(i,i+9);
+                        width=Math.Min(limit,Width(Math.Max(2000,bpm)));
+                        take=Math.Min(left,width);
+                    }
+                }
+                if(take==12&&width==16&&bpm<=4300)width=12;
+                if(take==1&&HandGroups()){
+                    // Let a lone pickup continue on a nearby rested finger.
+                    int choice=-1;
+                    double best=double.NegativeInfinity;
+                    for(int k=0;k<6;k++){
+                        int slot=Slot(k/2,k%2==0?right:!right);
+                        if(!Available(slot,notes[i].Time))continue;
+                        double age=previousHit[slot]<0?140:(notes[i].Time-hits[previousHit[slot]].Time)/rate;
+                        double score=Math.Min(140,age)-k*5;
+                        if(i+2<notes.Length&&Gap(i+1)+Gap(i+2)<70&&k/2==2)score-=80;
+                        if(i+1<notes.Length&&strokes[i+1]==6&&k/2==2)score-=100;
+                        if(score>best){best=score;choice=slot;}
+                    }
+                    if(choice>=0){
+                        planned[i]=true;Emit(i,notes[i].Time,choice);right=choice<8;
+                        rank=roll=lastHalf=0;second=false;i++;continue;
+                    }
+                }
+                if(take is >=2 and <8&&clusters[i]==0&&width<=12){
+                    int fit=(take+1)&~1;
+                    if(TryInward(i,take,fit)){i+=take;continue;}
+                }
+                if(width==8?TryInward(i,take,8):TrySweep(i,width,false,take,bpm<=4300&&width==16)){
+                    i+=take;continue;
+                }
+                // Fall back one note at a time around a key held across the run.
+                widths[i]=width&~1;
+            }
             if(strokes[i]>0&&TryInward(i,strokes[i])){i+=strokes[i];continue;}
             var n=notes[i];
             double gap=Gap(i+1);
@@ -334,7 +526,14 @@ public static class Hands {
             bool nextSingle=i+1<notes.Length&&notes[i+1].Taps==1&&notes[i+1].Hold<=0;
             bool accent=single&&nextSingle&&Accent(i+1);
             bool fast=gap<=60000d/1900&&gap>0&&(Gap(i)<=34||Gap(i+2)<=34);
-            bool pair=mode==StrokeMode.Paired&&single&&nextSingle&&strokes[i+1]<=0&&fast&&!accent&&!Accent(i+2);
+            bool pair=mode==StrokeMode.Paired&&single&&nextSingle&&rush[i+1]==0&&strokes[i+1]<=0&&fast&&!accent&&!Accent(i+2);
+            if(!snow&&mode==StrokeMode.Paired&&single&&remaining[i]==0&&strokes[i]==0&&
+               !accent&&widths[i]==8&&i+7<notes.Length){
+                int run=1;
+                while(run<8&&Plain(i+run)&&remaining[i+run]==0&&strokes[i+run]==0&&
+                      !Accent(i+run)&&!Accent(i+run+1)&&Gap(i+run)<=34)run++;
+                if(run==8&&TryInward(i,8)){i+=8;continue;}
+            }
             int half=widths[i]/2;
             if(pair)half=Math.Max(half,widths[i+1]/2);
             if(restart[i]||half!=lastHalf||Gap(i)>500){
@@ -376,6 +575,12 @@ public static class Hands {
                 second=!second;
                 i+=accent?2:1;continue;
             }
+            bool outerRoll=!snow&&mode==StrokeMode.Paired&&half>=4;
+            if(outerRoll){
+                pair=false;
+                if(rank==0&&roll==0&&hits.Count>0&&Gap(i)<65&&hits[^1].Key%8==3)
+                    right=hits[^1].Key<8;
+            }
             if(pair){
                 double shift=i>0&&notes[i-1].Hold>0?0:Math.Clamp((gap-6)/2,0,12)*rate;
                 double t1=n.Time+shift,t2=notes[i+1].Time-shift;
@@ -388,8 +593,15 @@ public static class Hands {
                     i+=2;continue;
                 }
             }
-            bool grouped=mode==StrokeMode.Rolls;
+            bool grouped=mode==StrokeMode.Rolls||outerRoll;
             int step=rank;
+            // A one-note lead-in cannot start an outer roll. Land near the
+            // centre and leave both outside fingers free for the next gesture.
+            if(HandGroups()&&half>=4&&step==0&&i+1<notes.Length&&
+               (remaining[i+1]>0||widths[i+1]<8||Gap(i+1)>45))
+                step=Array.IndexOf(Sweep(half,false),0);
+            if(!snow&&mode==StrokeMode.Paired&&half<4&&hits.Count>0&&
+               hits[^1].Key==Slot(Finger(step,half),right)&&Gap(i)<60)right=!right;
             if(snow&&right&&half>=4&&half<8&&grouped)step=half-1-step;
             int finger=Find(step,half,right,false,n.Time,0);
             if(finger<0){

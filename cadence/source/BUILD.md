@@ -1,4 +1,4 @@
-# Cadence 1.2.6
+# Cadence 1.2.7
 
 Build on Windows x64 with the .NET 10 SDK, the .NET Framework 4.8 targeting pack, your Steam copy of A Dance of Fire and Ice with Unity Mod Manager installed. Set the game directory below to your local copy. The Link build uses local reference assemblies. The desktop build embeds only the new plugin.
 
