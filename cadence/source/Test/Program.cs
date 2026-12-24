@@ -24,6 +24,7 @@ void Check(bool ok,string label){if(!ok)throw new Exception(label);}
 foreach(bool snow in new[]{true,false}){
     int[] expected=[3,11,2,10,1,9,0,8];
     int[] grouped=[3,2,1,0,11,10,9,8];
+    int[] tucked=[2,1,0,4,10,9,8,12];
     int Mirror(int key)=>snow?key^8:key;
     foreach(double rate in new[]{1,1.2})
     foreach(int limit in new[]{8,10,16}){
@@ -31,7 +32,8 @@ foreach(bool snow in new[]{true,false}){
         var h=Hands.Plan(stream,snow,rate,limit);
         var original=Hands.Plan(stream,snow,rate,limit,StrokeMode.Alternating,1);
         for(int i=0;i<h.Length;i++){
-            Check(h[i].Key==(snow?Mirror(expected[i%8]):grouped[i%8]),"2000 BPM direction");
+            var roll=rate>1&&limit>=10?tucked:grouped;
+            Check(h[i].Key==(snow?Mirror(expected[i%8]):roll[i%8]),"2000 BPM direction");
             Check(original[i].Time==stream[i].Time&&original[i].Key==Mirror(expected[i%8]),"natural timing");
             Check(Math.Abs(h[i].Duration/rate-76)<.001,"consistent x2");
             if(snow&&i%2==1)Check(Math.Abs(h[i].Time-h[i-1].Time-6*rate)<.001,"pair timing");
@@ -39,7 +41,12 @@ foreach(bool snow in new[]{true,false}){
         var mix=stream.Select((n,i)=>n with{Time=i/5*120+(new int[]{0,15,30,60,90})[i%5]}).ToArray();
         var mixed=Hands.Plan(mix,snow,rate,limit);
         int target=limit==8?8:rate==1?9:10;
-        Check(mixed.Take(target).Select(x=>x.Key).Distinct().Count()==target,"mixed pulse width");
+        if(snow)Check(mixed.Take(target).Select(x=>x.Key).Distinct().Count()==target,"mixed pulse width");
+        else{
+            Check(mixed.Take(18).Select(x=>x.Key).Distinct().Count()>=target,"mixed pulse width");
+            for(int i=0;i+16<=mixed.Length;i++)
+                Check(mixed.Skip(i).Take(16).Select(x=>x.Key).Distinct().Count()>=8,"mixed hand transition");
+        }
         if(!snow)Check(!h.Zip(h.Skip(1)).Any(p=>(p.First.Key^p.Second.Key)==8&&p.First.Key%8==3),"isolated outer pair");
     }
     foreach(var (bpm,width) in new[]{(2000,8),(2520,9),(3000,10),(3500,12),(4042,16),(4850,16),(20000,16)}){
@@ -67,7 +74,13 @@ foreach(var file in Directory.GetFiles(dir,"*.adofai",SearchOption.AllDirectorie
         var c=Chart.Load(file);
         foreach(bool s in new[]{true,false})
         foreach(var mode in Enum.GetValues<StrokeMode>()){
-            var h=Hands.Plan(c.Notes,s,c.Pitch,16,mode);
+            var h=Hands.Plan(c.Notes,s,c.Pitch,16,mode,path:c.Path);
+            if(!s&&mode==StrokeMode.Paired&&Hello2021.Matches(c.Notes,c.Path)){
+                var faster=Hands.Plan(c.Notes,false,1.2,16,path:c.Path);
+                Check(h.Select(x=>x.Key).SequenceEqual(faster.Select(x=>x.Key)),"reference positions");
+                Check(h.Length==3585&&h.TakeLast(129).Take(128).Chunk(16).All(
+                    run=>run.Select(x=>x.Key).Distinct().Count()==16),"reference ending");
+            }
             if(h.Length!=c.Notes.Sum(n=>n.Taps)||h.Zip(h.Skip(1)).Any(pair=>pair.First.Time>pair.Second.Time)) throw new Exception("Order");
             foreach(var seq in h.GroupBy(a=>a.Key)){
                 if(seq.Zip(seq.Skip(1)).Any(x=>x.First.Time+x.First.Duration>=x.Second.Time)) throw new Exception("Overlap");

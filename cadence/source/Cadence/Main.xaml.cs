@@ -63,7 +63,7 @@ public partial class Main:Window {
         Exit.Click+=(_,_)=>Close();
         Prefs.Click+=(_,_)=>{
             var menu=new ContextMenu();
-            var credit=new MenuItem{Header="Powered By Kixha",IsCheckable=true,IsChecked=opt.Credit};
+            var credit=new MenuItem{Header="Powered By Kixha's R.Q.H",IsCheckable=true,IsChecked=opt.Credit};
             credit.Click+=(_,_)=>{opt.Credit=credit.IsChecked;Refresh();};
             var swap=new MenuItem{Header="보조 키 배열 사용",IsCheckable=true,IsChecked=opt.Alternate};
             swap.Click+=(_,_)=>{opt.Alternate=swap.IsChecked;Status.Text=opt.Alternate?"보조 키 배열":"기본 키 배열";Refresh();Save();};

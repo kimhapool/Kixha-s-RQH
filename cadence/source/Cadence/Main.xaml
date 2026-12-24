@@ -104,7 +104,7 @@
     </StackPanel>
     <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
      <TextBlock x:Name="Status" Text="맵 선택 대기" FontWeight="SemiBold" FontSize="15"/>
-     <TextBlock x:Name="Credit" FontSize="11" Foreground="#9299A7" Text="Powered By Kixha" Margin="0,5,0,0"/>
+     <TextBlock x:Name="Credit" FontSize="11" Foreground="#9299A7" Text="Powered By Kixha's R.Q.H" Margin="0,5,0,0"/>
     </StackPanel>
    </DockPanel>
   </Border>
