@@ -37,7 +37,7 @@ internal static class Updater {
             if(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")!=item.sha256)throw new InvalidDataException("MSI hash mismatch");
     }
     internal static byte[] Fetch(string name,int limit){
-        ServicePointManager.SecurityProtocol=SecurityProtocolType.SystemDefault;
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var req=(HttpWebRequest)WebRequest.Create(Base+name);
         req.UserAgent="Sidewire/"+Current;
         req.AllowAutoRedirect=false;req.Timeout=20000;req.ReadWriteTimeout=30000;

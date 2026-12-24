@@ -8,7 +8,12 @@ class UpdateCheck {
             bool online=Array.IndexOf(args,"--online")>=0;
             string json=online?Encoding.UTF8.GetString(Updater.Fetch("update.json",8192)):File.ReadAllText("update.json");
             var feed=Updater.Parse(json);
-            if(online&&Updater.Check()!=null)throw new Exception("Not current");
+            if(online){
+                var next=Updater.Check();
+                bool newer=new Version(feed.version)>Updater.Current;
+                if(newer!=(next!=null)||newer&&next.Info.version!=feed.version)throw new Exception("Update selection failed");
+                Console.WriteLine("Installed "+Updater.Current+" -> "+(newer?"downloaded "+next.Info.version:"current"));
+            }
             var bytes=online?Updater.Fetch("Sidewire.msi",32*1024*1024):File.ReadAllBytes("../outputs/Sidewire-"+feed.version+".msi");
             Updater.Verify(new MemoryStream(bytes),feed);
             bool bad=false;
