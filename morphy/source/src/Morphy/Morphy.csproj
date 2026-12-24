@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Switch.ico</ApplicationIcon>
+    <AssemblyName>Morphy</AssemblyName>
+    <Product>Morphy</Product>
+    <Version>0.3.0</Version>
+    <RhwpArchive Condition="'$(RhwpArchive)' == ''">$(MSBuildProjectDirectory)\obj\engines\rhwp-v0.9.1-windows-x86_64.zip</RhwpArchive>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <!-- The WPF host declares per-monitor DPI in its manifest before WPF creates an HWND. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Morphy.Smoke" />
+    <PackageReference Include="Magick.NET-Q8-x64" Version="15.0.0" />
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+    <PackageReference Include="ExcelNumberFormat" Version="1.1.0" />
+    <PackageReference Include="PDFsharp-WPF" Version="6.2.4" />
+    <Resource Include="Switch.ico" />
+    <Resource Include="THIRD-PARTY-NOTICES.txt" />
+    <EmbeddedResource Include="$(RhwpArchive)" LogicalName="Morphy.Rhwp.zip" />
+  </ItemGroup>
+  <Target Name="PrepareRhwp" BeforeTargets="PrepareForBuild">
+    <Exec Condition="!Exists('$(RhwpArchive)')" Command="powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\build\Get-Rhwp.ps1&quot; -Destination &quot;$(RhwpArchive)&quot;" />
+    <GetFileHash Files="$(RhwpArchive)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="RhwpArchiveHash" />
+    </GetFileHash>
+    <Error Condition="'$(RhwpArchiveHash)' != '2214C5B07408F18417E450E6E8F44A9F0A4CD917B09839F3EC3577BA19945C9C'" Text="Invalid rhwp Windows archive SHA-256." />
+  </Target>
+</Project>
