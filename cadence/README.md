@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence 1.2.8 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
+Cadence 1.2.9 is a Windows x64 practice tool for local A Dance of Fire and Ice charts. It previews a key sequence and synchronizes keyboard input with the foreground game window. Use it for private practice and editor testing. Do not submit automated runs as personal scores.
 
 - [Cadence-Windows.zip](./Cadence-Windows.zip) includes the unsigned self-contained app, the UMM mod ZIP, a Korean guide, notices, and silent 72-note and 148-note test levels. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/cadence/Cadence-Windows.zip).
 - [source/](./source/) contains the C# projects, [build instructions](./source/BUILD.md) and chart tests.
@@ -14,9 +14,9 @@ Cadence 1.2.8 is a Windows x64 practice tool for local A Dance of Fire and Ice c
 4. The app distinguishes left/right Alt, Ctrl and Shift, main/keypad Enter, and navigation/keypad keys. Tab, backslash and Esc can be bound. Windows, IMEs, game shortcuts and keyboard firmware may consume certain inputs or perform their usual actions.
 5. The two configurable presets approximate the [Jipper](https://adofaiwiki.com/w/Jipper) and [Snow](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4) inward styles. Snow also uses staircases in the grouped mode based on an [earlier description](https://adofaiwiki.com/w/%EC%8A%A4%EB%85%B8%EC%96%B4?uuid=734ab7a4-48b3-400b-8d79-17e760cac50c). Hand preference and transitions are estimates.
 
-## Fingering in 1.2.8
+## Fingering in 1.2.9
 
-For the 3,585-note version of **HELLO BPM 2021**, select **지퍼 → 양손 동타 → 16 keys**. The app checks the chart path, timing span and playable notes. This arrangement uses estimated key counts from 24 sections of [Jipper’s 1.2× video](https://www.youtube.com/watch?v=Cerqvur1e6o). The exact order within each section and the timing of chords are inferred. Extra key presses are omitted. Changing speed preserves the sequence and follows the chart clock.
+For the 3,585-note version of **HELLO BPM 2021**, select **지퍼 → 양손 동타 → 16 keys**. The app checks the chart path, timing span and playable notes. This arrangement uses estimated key counts from 88 sections of [Jipper’s 1.2× video](https://www.youtube.com/watch?v=Cerqvur1e6o). The exact order within each section and the timing of chords are inferred. Extra key presses are omitted. Changing speed preserves the sequence and follows the chart clock.
 
 On other charts the Jipper planner looks ahead to the end of a sprint, evaluates complete hand movements and spreads repeated notes around transitions. It checks 16-note passages at 2,000 effective BPM and above for fingers carrying too many notes. Holds and explicit chords take priority.
 
@@ -43,6 +43,6 @@ In **양손 동타**, the Jipper preset overlaps 1, 2 and 3, finishes on 4 and p
 
 ## Verification
 
-For 1.2.8, offline plans for a 3,585-note local chart at 1× and 1.2× retained the note count and chronological order with at most 12 ms of displacement. Across 129 local charts at two playback speeds, 21,243 overlapping 16-note windows averaged at least 2,000 BPM. At the 16-key limit, 402 such windows used fewer than eight distinct keys in 1.2.7, versus zero in 1.2.8. These measurements describe the generated plans. There was no live game run for this update.
+For 1.2.9, offline plans for a 3,585-note local chart at 1× and 1.2× retained the note count and chronological order with at most 12 ms of displacement. Across 129 local charts at two playback speeds, 21,243 overlapping 16-note windows averaged at least 2,000 BPM. At the 16-key limit, 402 such windows used fewer than eight distinct keys in 1.2.7, versus zero in 1.2.9. These measurements describe the generated plans. There was no live game run for this update.
 
 For 1.2.0, the chart parser and both key plans ran against 136 local files. Checks covered 146 selectable keys, persisted settings, scan codes, extended-key flags, key releases, and stop-key collisions. In a separate game copy, UMM 0.34.0 loaded Cadence Link and reported the timing of the included 72-note chart. The 148-note Inside Eight test and a local 3,585-note chart both reached the win state with the standard layout and a 10-key cap on the latter. These checks do not measure judgment accuracy. Tab support is unchanged. Key handling can vary with the game configuration. Game updates, mods, unusual events and keyboard limits may affect results.
