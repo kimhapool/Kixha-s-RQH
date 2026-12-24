@@ -10,8 +10,8 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("Sidewire")]
 [assembly: AssemblyProduct("Sidewire")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 static class Sidewire {
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string id);
@@ -102,11 +102,59 @@ class SideWindow:Form {
     Radmin vpn;
     VpnCard testAdapter=null;
     Desktop desk;
+    readonly Timer updates=new Timer();
+    ToolStripMenuItem updateMenu;
+    Updater.Download nextUpdate;
+    bool updateBusy;
+    int activeDownloads;
+    void Schedule(int ms){updates.Stop();updates.Interval=ms;updates.Start();}
+    async void CheckUpdates(bool manual){
+        if(updateBusy||desk==null||desk.IsTest||IsDisposed||exiting)return;
+        updateBusy=true;updates.Stop();updateMenu.Enabled=false;
+        bool locked=false;
+        try{
+            if(nextUpdate==null){
+                updateMenu.Text="업데이트 확인 중…";
+                nextUpdate=await System.Threading.Tasks.Task.Run(()=>Updater.Check());
+            }
+            if(IsDisposed||exiting)return;
+            if(nextUpdate==null){
+                if(manual)desk.Notice(tray,"info","최신 버전입니다. · "+Updater.Current);
+                Schedule(4*60*60*1000);return;
+            }
+            updateMenu.Text="업데이트 대기 · "+nextUpdate.Info.version;
+            if(loaded&&!checking&&activeDownloads==0)locked=await browser.ExecuteScriptAsync("window.sidewirePrepareUpdate?.()")== "true";
+            if(IsDisposed||exiting)return;
+            if(!locked){
+                if(manual)desk.Notice(tray,"info","전송과 연결을 마치고 받은 파일을 저장하면 업데이트합니다.");
+                Schedule(15000);return;
+            }
+            Updater.Install(nextUpdate,!Visible);
+            safeToClose=true;Close();
+        }catch{
+            if(!IsDisposed){
+                if(locked)try{var restore=browser.ExecuteScriptAsync("window.sidewireReleaseUpdate?.()");GC.KeepAlive(restore);}catch{}
+                if(manual||nextUpdate!=null)desk.Notice(tray,"info","업데이트에 실패했습니다. 나중에 다시 시도합니다.");
+                nextUpdate=null;Schedule(15*60*1000);
+            }
+        }finally{
+            updateBusy=false;
+            if(!IsDisposed){
+                updateMenu.Enabled=true;
+                if(nextUpdate==null)updateMenu.Text="업데이트 확인 · "+Updater.Current;
+            }
+        }
+    }
     bool exiting,background,started,hiddenTip;
     int generation;
     public void Configure(bool hidden){
         background=hidden;
         desk=new Desktop(root,false);
+        if(String.Equals(Application.ExecutablePath,Updater.Installed,StringComparison.OrdinalIgnoreCase)){
+            updateMenu.Visible=true;
+            updates.Tick+=(s,e)=>CheckUpdates(false);
+            Schedule(12000);
+        }
         var h=Handle;
     }
     protected override void SetVisibleCore(bool value){
@@ -177,6 +225,8 @@ class SideWindow:Form {
         menu.Items.Add("Sidewire 열기",null,(s,e)=>RestoreWindow());
         menu.Items.Add("받은 파일 열기",null,(s,e)=>{desk.Set("folder",true);if(loaded)SendSettings(false);});
         menu.Items.Add("설정",null,(s,e)=>{RestoreWindow();if(loaded)browser.ExecuteScriptAsync("window.openPrefs()");});
+        updateMenu=new ToolStripMenuItem("업데이트 확인 · "+Updater.Current,null,(s,e)=>CheckUpdates(true));
+        updateMenu.Visible=false;menu.Items.Add(updateMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("종료",null,(s,e)=>{exiting=true;Close();});
         tray.ContextMenuStrip=menu;tray.Text="Sidewire · P2P 파일 전송";
@@ -212,6 +262,13 @@ class SideWindow:Form {
         try{
             if(desk==null)desk=new Desktop(root,true);
             UpdateIcons();
+            if(!desk.IsTest&&Array.IndexOf(Environment.GetCommandLineArgs(),"--updated")>=0){
+                desk.Notice(tray,"info","Sidewire "+Updater.Current+" 업데이트 완료");
+                try{
+                    foreach(string file in Directory.GetFiles(Updater.Cache,"Sidewire-*.msi"))
+                        if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file),@"^Sidewire-\d+\.\d+\.\d+-[a-f0-9]{32}\.msi$"))File.Delete(file);
+                }catch{}
+            }
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(root,"Profile"));
             if(IsDisposed)return;
             await browser.EnsureCoreWebView2Async(env);
@@ -222,6 +279,17 @@ class SideWindow:Form {
             web.NewWindowRequested+=(s,n)=>{n.Handled=true;};
             web.NavigationCompleted+=(s,n)=>{if(n.IsSuccess){loaded=true;SendSettings(true);}};
             web.WebMessageReceived+=Bridge;
+            web.DownloadStarting+=(s,args)=>{
+                var operation=args.DownloadOperation;
+                activeDownloads++;
+                EventHandler<object> changed=null;
+                changed=(o,a)=>{
+                    if(operation.State==CoreWebView2DownloadState.InProgress)return;
+                    operation.StateChanged-=changed;activeDownloads--;
+                };
+                operation.StateChanged+=changed;
+                changed(operation,null);
+            };
             web.Settings.AreHostObjectsAllowed=false;
             web.Settings.IsStatusBarEnabled=false;
             web.Settings.IsZoomControlEnabled=true;
@@ -249,6 +317,7 @@ class SideWindow:Form {
         safeToClose=true;BeginInvoke(new Action(Close));
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
+        updates.Dispose();
         loaded=false;StopVPN();
         if(desk!=null)desk.Dispose();
         tray.Visible=false;tray.Dispose();menu.Dispose();

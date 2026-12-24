@@ -1,14 +1,17 @@
 # Sidewire
 
-Sidewire 1.2.1 transfers files between two people without router port forwarding. Both people can send and receive at the same time. Choose an invitation code for WebRTC or find a teammate on an existing Radmin VPN network.
+Sidewire 1.3.0 transfers files between two people over WebRTC or Radmin VPN without router port forwarding. Both people can send and receive at the same time.
 
-- [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the unsigned Windows app, standalone HTML, Korean guide and WebView2 notices. [Download the ZIP directly](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire-Windows.zip).
+- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire.msi) · MSI installer for the current user.
+- [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the MSI, standalone HTML, Korean guide and WebView2 notices.
 - [source/](./source/) contains the matching C# and JavaScript sources, [build instructions](./source/BUILD.md) and tests.
 - [한국어 사용법](./source/사용법.txt) covers setup, transfer limits and troubleshooting.
 
 ## Background receiving on Windows
 
-Version 1.2.1 stays in the system tray when you minimize or close the window. Click the tray icon to restore it or right-click and choose **종료** to quit. Quit the previous copy before updating. Click a Windows notification to view an incoming connection or file request.
+Quit older portable copies using **종료** in the tray before installing the MSI. Open Sidewire from the Start menu. Closing or minimizing the window leaves it running in the tray. Click a notification to view a request.
+
+The installed app checks GitHub at startup and every four hours. Choose **업데이트 확인** in the tray for a manual check. Updates wait until connections and transfers finish, downloads are saved and dialogs are closed. Windows Installer shows progress and restarts the app after a successful upgrade. The updater verifies a signed version and SHA-256 digest using the embedded public key. The MSI itself does not carry a Windows publisher certificate.
 
 On first launch the EXE adds a shortcut to the current user's Startup folder. At sign-in it starts in the tray and remembers your last connection mode. Turn off **Windows 시작 시 자동 실행** in Settings before removing the app.
 
@@ -20,7 +23,7 @@ On first launch the EXE adds a shortcut to the current user's Startup folder. At
 
 ## Send a file
 
-1. Extract the ZIP on both PCs. Open `Sidewire.exe` on Windows 10 or 11 with .NET Framework 4.8 and WebView2. For WebRTC only, you can also open `Sidewire.html` directly in a recent Chrome or Edge browser.
+1. Install the MSI on both Windows 10 or 11 PCs with .NET Framework 4.8 and WebView2. For WebRTC only, you can also open `Sidewire.html` from the ZIP in Chrome or Edge.
 2. Choose a connection method.
    - **일반 P2P** — Select **초대 만들기** and send the invitation privately. The other person selects **초대받기**, pastes it and selects **응답 만들기**. Paste their reply and select **연결하기**. Codes can contain IP addresses. WebRTC uses Cloudflare STUN and has no TURN fallback.
    - **Radmin VPN** — Join the same Radmin VPN network, open the member list and select the **Radmin VPN** tab in both Windows apps. Select **연결** beside an available peer. The other person selects **연결 수락** unless automatic receiving is on. Discovery uses UDP 43867 and the TLS connection uses TCP 43867.

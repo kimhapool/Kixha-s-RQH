@@ -1,4 +1,4 @@
-# Sidewire 1.2.1
+# Sidewire 1.3.0
 
 Windows 10/11에서 Node.js 24와 .NET Framework 4.x 내장 컴파일러를 사용한다. PowerShell로 소스 폴더의 `./build.ps1`을 실행하면 잠금 파일에 맞춰 의존성을 설치하고 상위 폴더의 `outputs`에 HTML과 Windows 실행기를 생성한다. 앱 실행 시 npm이나 개발 서버는 필요 없다.
 
@@ -12,7 +12,15 @@ Windows 10/11에서 Node.js 24와 .NET Framework 4.x 내장 컴파일러를 사�
 - Windows x64에서 빌드 후 `./check-native.ps1`로 내장 리소스와 앱의 두 창을 검증할 수 있다. `python package_release.py`는 배포용 및 소스 ZIP을 만든다.
 - `qa.py`와 `check_pair.py`는 Python Playwright와 로컬 Edge, Chrome을 사용하는 개발용 테스트다. `python -X utf8 qa.py full`은 로컬에서 임시 HTTP 수신 페이지와 브라우저 전용 저장소를 사용해 파일 쓰기를 검사한다. 실제 파일을 주고받는 경로는 WebRTC다. `check_pair.py`는 `SW_EXTRACT` 환경 변수에 EXE에서 추출한 HTML 절대 경로를 지정하고 실행한다.
 
-## 1.2.1 Windows 기능
+## 1.3.0 Windows 기능
+
+1. Windows에서 PowerShell 7, Node.js와 .NET 10 SDK를 준비하고 소스 폴더에서 `./build.ps1`을 실행한다.
+2. `./installer.ps1`은 로컬 .tools 폴더에 WiX 5.0.2를 설치하고 현재 사용자용 MSI를 만든다. 이후 `python package_release.py`로 ZIP을 묶는다. 빌드한 EXE를 MSI로 설치해야 업데이트 확인이 시작된다.
+3. 공식 배포자는 앱과 매니페스트, 웹 화면, 사용법, 패키지 버전을 함께 올린 뒤 `./installer.ps1 -PublishFeed`를 실행한다. 이 명령은 빌드한 MSI에 대해 update.json을 생성한다. `./check-update.ps1`로 검증하고 MSI를 Sidewire.msi로 복사해 update.json과 같은 커밋에 배포한다. 배포 후 `./check-update.ps1 -Online`으로 공개 파일을 검증한다.
+4. 공식 서명 키는 배포 PC의 Windows 사용자 CNG 키 저장소에 내보내기 금지로 생성한 Kixha.Sidewire.Update.v1이다. 소스에는 공개 키만 포함한다. 이 사용자 프로필을 잃으면 기존 설치판에 자동 업데이트를 배포할 수 없으므로 새 키의 MSI를 직접 재설치해야 한다. 별도 배포판은 자체 주소와 UpgradeCode, 키를 사용한다. 키 초기화는 별도 프로젝트에서만 SignFeed.exe --init으로 진행한다.
+5. `./check-installer.ps1`은 별도 이름과 제품 ID를 사용해 테스트 앱을 설치하고 업그레이드한 뒤 제거한다. 업데이트 후 백그라운드 재시작 인수도 확인한다. 운영 앱에는 적용하지 않는다.
+
+설치본은 GitHub의 고정된 HTTPS 경로에서 시작 12초 후와 4시간마다 서명된 버전 정보를 조회한다. 새 버전일 때만 MSI를 받고 버전과 SHA-256에 대한 RSA 서명 및 파일 해시를 검증한다. 연결 중이거나 요청, 미저장 전송, 다운로드, 대화상자가 있으면 대기한다. Windows Installer가 성공한 뒤 기존 창 또는 트레이 상태로 재시작한다. 설치 로그는 LocalAppData 아래 Sidewire/Updates/install.log에 남긴다. 업데이트 검증 서명은 Windows 게시자 인증서와 별개다.
 
 - 1.2.0의 자동 수신 설정을 이어받는다. 활성화하면 라드민 모드에서 새 요청의 세션 ID에 대해 자동으로 수락을 전송한다. 연결 성공 후 상대 이름과 주소를 Windows 알림으로 알린다. 기존 연결과 보류 중인 요청은 설정을 바꿔도 그대로 유지한다. 일반 WebRTC의 초대 절차에는 영향이 없다.
 - `check-native.ps1`은 숨긴 수신 창에서 수락 버튼 조작 없이 연결하고 받은 파일의 내용을 확인한다. 자동 수신을 끈 뒤 다음 요청을 수동으로 거절하는 경우도 검사한다.

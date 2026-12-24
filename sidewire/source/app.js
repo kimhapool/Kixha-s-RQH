@@ -30,7 +30,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.2.1',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.3.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -64,6 +64,12 @@ $('back').onclick=()=>shutdown();
 $('leave').onclick=()=>{if(!(tx||rx)||confirm('전송을 보관하고 연결을 끊을까요? 창을 닫으면 진행 내역을 잃습니다.'))shutdown()};
 $('forget').onclick=()=>{if(confirm('보관 중인 양쪽 전송을 취소할까요?')){cancel('rx');cancel('tx');show('restore',false)}};
 window.sidewirePending=()=>!!(tx||rx||unsaved.size);
+let installing=false;
+window.sidewirePrepareUpdate=()=>{
+  if(installing||link||pending||window.sidewirePending()||view==='pair'||document.querySelector('dialog[open]'))return false;
+  installing=true;document.body.inert=true;return true;
+};
+window.sidewireReleaseUpdate=()=>{installing=false;document.body.inert=false};
 window.addEventListener('beforeunload',e=>{if(window.sidewirePending()){e.preventDefault();e.returnValue=true}});
 async function codePack(obj){
   const compressed=new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -315,6 +321,7 @@ function openVpn(id,ip,code){
   if(accepted){post('notice','connected',peerLabel(ip));log('라드민 연결 자동 수락')}
 }
 function vpnMessage({data}){
+  if(installing)return;
   if(typeof data!=='string'||desktopMessage(data)||!vpn)return;
   const [kind,source,body]=data.split('\t');
   if(!source||!body||(tag&&tag!==source))return;

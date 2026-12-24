@@ -32,7 +32,7 @@ internal sealed class Desktop : IDisposable {
         lastVpn=File.Exists(Path.Combine(root,"radmin.enabled"));
         autostart=File.Exists(shortcut);
         try{
-            if(autostart||!File.Exists(Path.Combine(root,"configured"))){
+            if(autostart||File.Exists(Path.Combine(root,"startup.enabled"))||!File.Exists(Path.Combine(root,"configured"))){
                 Startup(true);
                 Flag("configured",true);
             }
@@ -46,7 +46,7 @@ internal sealed class Desktop : IDisposable {
         return obj.GetType().InvokeMember(name,flag,null,obj,args);
     }
     void Startup(bool on){
-        if(!on){File.Delete(shortcut);autostart=false;return;}
+        if(!on){File.Delete(shortcut);Flag("startup.enabled",false);autostart=false;return;}
         object shell=null,link=null;
         try{
             shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
@@ -57,7 +57,7 @@ internal sealed class Desktop : IDisposable {
             Call(link,"IconLocation",BindingFlags.SetProperty,exe+",0");
             Call(link,"Save",BindingFlags.InvokeMethod);
             if(!File.Exists(shortcut))throw new IOException();
-            autostart=true;
+            Flag("startup.enabled",true);autostart=true;
         }finally{
             if(link!=null)Marshal.FinalReleaseComObject(link);
             if(shell!=null)Marshal.FinalReleaseComObject(shell);

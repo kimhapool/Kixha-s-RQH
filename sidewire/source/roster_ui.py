@@ -9,6 +9,7 @@ with sync_playwright() as p:
     a.goto('https://app.sidewire.test/Sidewire.html')
     a.evaluate("""push('prefs',JSON.stringify({automatic:false,autostart:true,folder:'다운로드\\\\Sidewire',error:'',initial:true}))""")
     a.click('#settingsBtn')
+    assert not a.evaluate('window.sidewirePrepareUpdate()')
     a.wait_for_timeout(650)
     shot(a,'settings-light')
     a.click('#autoToggle')
@@ -59,6 +60,7 @@ with sync_playwright() as p:
     a.evaluate("push('ended','k|요청 종료')")
     a.evaluate("push('prefs',JSON.stringify({automatic:false,autostart:true,folder:'Downloads',error:''}))")
     a.evaluate("push('request','manual|26.0.0.3')")
+    assert not a.evaluate('window.sidewirePrepareUpdate()')
     assert a.evaluate('commands.pop()').startswith('notice\trequest\t')
     a.click('#vpnAccept')
     assert a.evaluate('commands.pop()')=='yes\tmanual\t'
@@ -70,5 +72,10 @@ with sync_playwright() as p:
     a.click('#refreshVpn')
     assert a.evaluate("commands.pop()")== 'start\t\t'
     a.click('#tabDirect')
+    assert a.evaluate("window.sidewirePrepareUpdate() && document.body.inert")
+    a.evaluate("window.sidewireReleaseUpdate()")
+    a.click('#join')
+    assert not a.evaluate("window.sidewirePrepareUpdate()")
+    a.click('#back')
     assert a.locator('#start').is_visible() and not errors
     print('PASS Radmin UI, group, IP, narrow viewports, filters, retry, fallback')

@@ -169,6 +169,7 @@ class NativeCheck {
         await Eval(a,"document.querySelector('.peer.ready button').click()");
         await Until(a,"!q('transfer').hidden");
         await Until(b,"!q('transfer').hidden&&q('vpnRequest').hidden");
+        if(await Eval(b,"window.sidewirePrepareUpdate()")!="false")throw new Exception("Update during transfer");
         if(Notices(b)<=before||b.Visible)throw new Exception("missing hidden auto-connect notification");
         await Eval(a,"{const dt=new DataTransfer();dt.items.add(new File(['silent-transfer'],'incoming.txt'));q('picker').files=dt.files;q('picker').dispatchEvent(new Event('change'))}");
         await Until(b,"q('entries').innerText.includes('incoming.txt')");

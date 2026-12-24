@@ -1,0 +1,13 @@
+using System;
+using System.IO;
+using System.Reflection;
+#if NEXT
+[assembly:AssemblyFileVersion("1.3.0.0")]
+#else
+[assembly:AssemblyFileVersion("1.2.99.0")]
+#endif
+class Probe {
+    static void Main(string[] args){
+        File.WriteAllText(Path.Combine(Path.GetTempPath(),"SidewireInstallerQA-"+System.Diagnostics.Process.GetCurrentProcess().SessionId+".txt"),String.Join(" ",args));
+    }
+}

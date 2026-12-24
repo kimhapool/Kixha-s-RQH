@@ -1,0 +1,41 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.App)" Manufacturer="Kixha" Version="$(var.Version)" Scope="perUser" UpgradeCode="$(var.UpgradeCode)" InstallerVersion="500" Language="1042" Codepage="949">
+    <MajorUpgrade DowngradeErrorMessage="더 최신 버전이 설치되어 있습니다." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="SidewireIcon" SourceFile="sidewire.ico" />
+    <Property Id="ARPPRODUCTICON" Value="SidewireIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kimhapool/Kixha-s-RQH/tree/main/sidewire" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="SIDEWIRERESTART" Secure="yes"/>
+    <CustomAction Id="ReopenSidewire" FileRef="MainExe" ExeCommand="--updated" Return="asyncNoWait" Execute="immediate"/>
+    <CustomAction Id="ReopenTray" FileRef="MainExe" ExeCommand="--updated --background" Return="asyncNoWait" Execute="immediate"/>
+    <InstallExecuteSequence>
+      <Custom Action="ReopenSidewire" After="InstallFinalize" Condition="NOT Installed AND SIDEWIRERESTART = 1 AND NOT (REMOVE = &quot;ALL&quot;)" />
+      <Custom Action="ReopenTray" After="ReopenSidewire" Condition="NOT Installed AND SIDEWIRERESTART = 2 AND NOT (REMOVE = &quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="$(var.App)">
+          <Component Id="SidewireApp" Guid="$(var.Component)">
+            <File Id="MainExe" Source="$(var.Exe)" Name="Sidewire.exe" />
+            <File Id="Guide" Source="사용법.txt" />
+            <RegistryValue Root="HKCU" Key="Software\Kixha\$(var.App)\Installer" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RemoveFolder Id="CleanApp" On="uninstall"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MenuLink" Guid="$(var.Menu)">
+        <Shortcut Id="Launch" Name="$(var.App)" Target="[#MainExe]" WorkingDirectory="INSTALLFOLDER" Icon="SidewireIcon" />
+        <RegistryValue Root="HKCU" Key="Software\Kixha\$(var.App)\Installer" Name="Shortcut" Type="integer" Value="1" KeyPath="yes"/>
+        <RemoveFile Id="StartupLink" Directory="StartupFolder" On="uninstall" Name="$(var.App).lnk" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="StartupFolder" />
+    <Feature Id="Core" Title="$(var.App)" Level="1">
+      <ComponentRef Id="SidewireApp" />
+      <ComponentRef Id="MenuLink" />
+    </Feature>
+  </Package>
+</Wix>
