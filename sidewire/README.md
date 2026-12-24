@@ -2,7 +2,7 @@
 
 Sidewire 1.3.0 transfers files between two people over WebRTC or Radmin VPN without router port forwarding. Both people can send and receive at the same time.
 
-- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire.msi) · MSI installer for the current user.
+- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/be575492b6c2ed2cc4acb90c68cec3c1fb670c09/sidewire/Sidewire.msi) · MSI installer for the current user.
 - [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the MSI, standalone HTML, Korean guide and WebView2 notices.
 - [source/](./source/) contains the matching C# and JavaScript sources, [build instructions](./source/BUILD.md) and tests.
 - [한국어 사용법](./source/사용법.txt) covers setup, transfer limits and troubleshooting.
