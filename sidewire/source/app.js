@@ -3,7 +3,11 @@ const $=id=>document.getElementById(id);
 const enc=new TextEncoder(), hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const nonce=()=>hex(crypto.getRandomValues(new Uint8Array(16)));
 const MiB=1048576, ramLimit=128*MiB, FRAME=32768;
+import {pulse} from './pulse.js';
 const icons={
+  signal:'M12 12h.1M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M9 22l3-10 3 10',
+  clock:'M3 12a9 9 0 1 0 2-6M3 3v5h5m4-1v5l4 2',
+  upRight:'M5 19 18 6M6 6h12v12',downLeft:'M19 5 6 18M6 6v12h12',
   settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   help:'M9 9a3 3 0 1 1 4 2.8Q12 12 12 14m0 3h.01M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
   plus:'M12 4v16M4 12h16',enter:'M14 4h6v16h-6M3 12h12m-5-5 5 5-5 5',
@@ -22,7 +26,7 @@ let timer;
 function note(msg){set('note',msg);show('note');clearTimeout(timer);timer=setTimeout(()=>show('note',false),2800)}
 const size=n=>{const i=Math.max(0,Math.min(4,Math.floor(Math.log2(n||1)/10)));return (n/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB'][i]};
 const logs=[];
-const native=location.hostname==='app.sidewire.test'&&window.chrome?.webview;
+const native=location.hostname==='sw.localhost'&&window.ipc;
 let vpn=false,tag='',pending='',autoAccepted='',roster=[],snapshot='',probeTimer;
 let link=null,tx=null,rx=null,view='start',lastStats='',artifacts=new Set(),unsaved=new Set();
 function log(msg){
@@ -30,7 +34,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.3.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS 1.2':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.4.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -40,8 +44,8 @@ $('close').onclick=()=>$('dialog').close();
 $('logCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);action('logCopy','복사 완료');setTimeout(()=>action('logCopy','진단 내용 복사'),1300)}catch{const r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);action('logCopy','직접 복사하세요')}};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('localCode').value);note('코드를 복사했습니다.')}catch{$('localCode').select();note('선택한 코드를 직접 복사하세요.')}};
 function screen(v){
-  view=v;for(const id of ['start','pair','transfer','vpn'])show(id,id===v);
-  show('tabs',native&&(v==='start'||v==='vpn'));
+  view=v;document.body.dataset.view=v;for(const id of ['start','pair','transfer','vpn'])show(id,id===v);
+  show('tabs',!!native&&(v==='start'||v==='vpn'));
   $('scene').classList.toggle('tight',v!=='start');err();
   show('restore',!!(tx||rx)&&v!=='transfer');
 }
@@ -51,6 +55,7 @@ function blank(){
   $('localCode').value=$('remoteCode').value='';show('outBox',false);show('inBox',false);busy(false);set('hint','');
 }
 function shutdown(reason=''){
+  $('scene').classList.remove('flowing');
   const a=link;link=null;
   if(a){clearTimeout(a.deadline);clearInterval(a.stats);a.dc?.close();a.pc.close()}
   if(tx){tx.phase='held';tx.run=null}
@@ -66,7 +71,7 @@ $('forget').onclick=()=>{if(confirm('보관 중인 양쪽 전송을 취소할까
 window.sidewirePending=()=>!!(tx||rx||unsaved.size);
 let installing=false;
 window.sidewirePrepareUpdate=()=>{
-  if(installing||link||pending||window.sidewirePending()||view==='pair'||document.querySelector('dialog[open]'))return false;
+  if(installing||choosing||link||pending||window.sidewirePending()||view==='pair'||document.querySelector('dialog[open]'))return false;
   installing=true;document.body.inert=true;return true;
 };
 window.sidewireReleaseUpdate=()=>{installing=false;document.body.inert=false};
@@ -187,46 +192,54 @@ function attach(a,dc){
   };
 }
 function post(cmd,id='',value=''){native.postMessage(cmd+'\t'+id+'\t'+value)}
-let automatic=false,retryVpn;
-const writes=new Map();
-function diskOp(cmd,id,value=''){
-  const token=id+'-'+nonce();
-  return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{writes.delete(token);reject(Error('timeout'))},60000);
-    writes.set(token,(ok,v)=>{clearTimeout(timer);if(ok)resolve(v);else reject(Error('disk'))});
-    post('disk-'+cmd,token,value);
-  });
+let automatic=false,retryVpn,shared=null;
+const chunks=new Map();
+if(native)window.chrome.webview.addEventListener('sharedbufferreceived',e=>{shared=new Uint8Array(e.getBuffer())});
+async function saveBytes(key,bytes){
+ if(!shared)return pipe('chunk',key,bytes);
+ shared.set(bytes);
+ return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{chunks.delete(key);reject(Error('timeout'))},60000);
+   chunks.set(key,ok=>{clearTimeout(timer);ok?resolve():reject(Error('disk'))});
+   post('chunks',key,String(bytes.length))
+ })
 }
-function autoWriter(f){
-  const key=nonce(),buf=new Uint8Array(262144);
-  let used=0;
-  async function flush(){
-    if(!used)return;
-    const bytes=buf.subarray(0,used);
-    let value='';
-    if(bytes.toBase64)value=bytes.toBase64();
-    else for(let i=0;i<used;i+=24576)value+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
-    await diskOp('chunk',key,value);used=0;
-  }
-  return {
-    begin:()=>diskOp('begin',key,f.size+'|'+f.name),
-    async write(data){
-      if(used+data.length>buf.length)await flush();
-      buf.set(data,used);used+=data.length;
-      if(used===buf.length)await flush();
-    },
-    async close(){await flush();f.name=await diskOp('commit',key)},
-    abort:()=>diskOp('abort',key)
-  };
+
+async function pipe(op,id,body=''){
+ const r=await fetch('/'+op+'/'+id,{method:'POST',headers:{'X-Sidewire':'1'},body,cache:'no-store'});
+ const value=await r.text();
+ if(!r.ok){if(value==='cancel')throw new DOMException('취소','AbortError');throw Error(value)}
+ return value;
+}
+function nativeWriter(f,pick){
+ const id=nonce(),buf=new Uint8Array(MiB);
+ let used=0;
+ async function flush(){
+   if(!used)return;
+   await saveBytes(id,buf.subarray(0,used));used=0;
+ }
+ return {
+   begin:()=>pipe(pick?'pick':'begin',id,f.size+'|'+f.name),
+   async bind(session){await flush();f.offset=Number(await pipe('bind',id,session))},
+   async write(data){
+     if(used+data.length>buf.length)await flush();
+     buf.set(data,used);used+=data.length;
+     if(used===buf.length)await flush();
+   },
+   async close(hash){await flush();f.name=await pipe('commit',id,hash)},
+   async abort(){await pipe('abort',id)}
+ }
 }
 function desktopMessage(data){
-  if(data.startsWith('disk\t')){
-    const [,token,result]=data.split('\t'),callback=writes.get(token);
-    writes.delete(token);callback?.(result.startsWith('ok|'),result.slice(result.indexOf('|')+1));return true;
-  }
+ if(data.startsWith('write\t')){
+    const [,id,v]=data.split('\t');chunks.get(id)?.(v==='true');chunks.delete(id);return true
+ }
+ if(data.startsWith('update\t')){set('updatesText',data.slice(7));$('check').disabled=false;return true}
   if(!data.startsWith('prefs\t'))return false;
   const p=JSON.parse(data.split('\t')[2]);
   automatic=p.automatic;
+ $('updatesToggle').checked=p.updates;$('updatesToggle').disabled=!p.installed;
+ if(!p.installed)set('updatesText','자동 설치는 MSI 설치본에서 지원합니다.');
   $('autoToggle').checked=automatic;$('startupToggle').checked=p.autostart;
   show('autoFlag',automatic);set('folderPath',p.folder);set('settingsError',p.error);
   if(p.error&&!$('settings').open)note(p.error);
@@ -309,14 +322,13 @@ function openVpn(id,ip,code){
     close(){this.readyState='closed';post('hang',id)},
     send(data){
       if(typeof data==='string')return post('text',id,data);
-      this.bufferedAmount+=data.byteLength;
-      post('data',id,data.toBase64?.()??btoa(String.fromCharCode(...data)));
+      throw Error('Use binary transport');
     }
   };
-  link={id,dc,ready:true,inbox:Promise.resolve(),pc:{close(){}}};
+  link={id,dc,vpn:true,ready:true,inbox:Promise.resolve(),pc:{close(){}}};
   blank();screen('transfer');status('라드민 연결됨','live');
   set('verify',code.slice(0,4)+' '+code.slice(4));set('route',peerLabel(ip));set('ping','');
-  set('mode','Radmin · TLS');lastStats='Radmin VPN · TCP / TLS 1.2';
+  set('mode','Radmin · TLS');lastStats='Radmin VPN · TCP / TLS';
   render();log('라드민 전송 채널 열림');
   if(accepted){post('notice','connected',peerLabel(ip));log('라드민 연결 자동 수락')}
 }
@@ -324,7 +336,7 @@ function vpnMessage({data}){
   if(installing)return;
   if(typeof data!=='string'||desktopMessage(data)||!vpn)return;
   const [kind,source,body]=data.split('\t');
-  if(!source||!body||(tag&&tag!==source))return;
+  if(!source||!body||(tag&&tag!==source&&kind!=='fault'))return;
   tag=source;
   if(kind==='fault'){
     if(link)shutdown();
@@ -341,24 +353,28 @@ function vpnMessage({data}){
   if(kind==='ended'&&id===pending){waiting();note(value);return}
   if(id!==a?.id)return;
   if(kind==='ended')return shutdown(value);
-  if(kind==='sent'){a.dc.bufferedAmount=Math.max(0,a.dc.bufferedAmount-Number(value));return}
-  if(kind!=='text'&&kind!=='data')return;
+  if(kind==='progress'){
+    if(rx&&['active','paused'].includes(rx.phase)){
+      rx.offset=Number(value);send({cmd:'ack',id:rx.id,offset:rx.offset},a);meter('rx');
+    }
+    return
+  }
+  if(kind!=='text')return;
   a.inbox=a.inbox.then(async()=>{
-    if(link!==a)return;
-    const bytes=kind==='text'?null:Uint8Array.fromBase64?.(value)??Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-    await onPacket(a,bytes?bytes.buffer:value);
-    if(link===a)post('credit',id);
-  }).catch(()=>{if(link===a)shutdown('잘못된 전송 데이터로 연결을 중단했습니다.')});
+    if(link===a)await onPacket(a,value);
+  }).catch(()=>{if(link===a)shutdown('전송 데이터가 올바르지 않습니다.')});
 }
+window.openPrefs=$('settingsBtn').onclick=()=>{if(!$('settings').open)$('settings').showModal()};
+$('settingsClose').onclick=()=>$('settings').close();
+$('desktopOptions').hidden=!native;
 if(native){
   show('tabs');show('vpnHelp');
-  show('settingsBtn');
-  window.openPrefs=$('settingsBtn').onclick=()=>{if(!$('settings').open)$('settings').showModal()};
-  $('settingsClose').onclick=()=>$('settings').close();
+  $('updatesToggle').onchange=e=>post('pref','updates',e.target.checked?'1':'0');
+  $('check').onclick=()=>{$('check').disabled=true;post('check')};
   $('autoToggle').onchange=e=>post('pref','auto',e.target.checked?'1':'0');
   $('startupToggle').onchange=e=>post('pref','startup',e.target.checked?'1':'0');
   $('openFolder').onclick=()=>post('pref','folder','1');
-  native.addEventListener('message',vpnMessage);
+  window.sidewireMessage=data=>vpnMessage({data});
   function switchMode(on){
     if(vpn===on)return;
     clearTimeout(retryVpn);post('pref','vpn',on?'1':'0');
@@ -401,7 +417,7 @@ function button(parent,id,title,fn,style=''){
 }
 const phases={offered:'받을 파일',waiting:'상대방 수락 대기',held:'연결 중단',verify:'확인 중',saving:'저장 준비',active:'전송 중',paused:'일시 정지',prefix:'이전 구간 확인 중',finish:'저장 확인 중',resume:'이어받기 요청'};
 function render(){
-  show('drop',!tx);
+  show('drop',!tx);$('scene').classList.toggle('flowing',!!(tx?.phase==='active'||rx?.phase==='active'));
   for(const dir of ['rx','tx']){
     const f=current(dir),el=$(dir),inb=dir==='rx';show(dir,!!f);el.replaceChildren();if(!f)continue;
     el.innerHTML='<div class="row"><div class="symbol">'+icon(inb?'down':'upload')+'</div><div class="space"><div class="name" dir="auto"></div><div class="muted desc"></div></div></div><div class="track"><div class="bar"></div></div><div class="measures"><span class="count"></span><span class="speed"></span></div><div class="tools"></div>';
@@ -409,8 +425,8 @@ function render(){
     el.querySelector('.desc').textContent=(inb?'수신':'발신')+' · '+phases[f.phase];
     const tools=el.querySelector('.tools');
     if(f.phase==='offered'){
-      if(window.showSaveFilePicker)button(tools,'acceptDisk','저장 위치 선택',()=>accept(f,true),'primary');
-      if(f.size<=ramLimit)button(tools,'acceptRam','다운로드로 받기',()=>accept(f,false),window.showSaveFilePicker?'':'primary');
+      if(native||window.showSaveFilePicker)button(tools,'acceptDisk','저장 위치 선택',()=>accept(f,true),'primary');
+      if(native||f.size<=ramLimit)button(tools,'acceptRam',native?'바로 저장':'다운로드로 받기',()=>accept(f,false),native||!window.showSaveFilePicker?'primary':'');
     }
     if(f.phase==='resume')button(tools,'resumeRx','이어서 받기',()=>accept(f,false,true),'primary');
     if(!inb&&f.phase==='held')button(tools,'resumeTx','다시 전송 요청',()=>offer(f),'primary');
@@ -434,7 +450,7 @@ function meter(dir,force=false){
   const pct=f.size?f.offset/f.size:0;
   el.querySelector('.bar').style.transform='scaleX('+pct+')';
   el.querySelector('.count').textContent=size(f.offset)+' / '+size(f.size)+' · '+(pct*100).toFixed(1)+'%';
-  el.querySelector('.speed').textContent=f.phase==='active'&&f.rate>0?size(f.rate)+'/s':'';
+  el.querySelector('.speed').textContent=f.phase==='active'&&f.rate>0?Math.ceil((f.size-f.offset)/f.rate)+'초 남음':'';
 }
 setInterval(()=>{if(view==='transfer'){meter('rx');meter('tx')}},500);
 function record(f,dir,hash,url){
@@ -442,7 +458,7 @@ function record(f,dir,hash,url){
   entry.innerHTML=icon(dir==='rx'?'down':'upload')+'<div class="space"><bdi></bdi><small></small></div><span class="live muted">검증 완료</span>';
   entry.querySelector('bdi').textContent=f.name;
   const elapsed=(performance.now()-f.started)/1000;
-  const rate=f.size&&elapsed>=.3?' · 평균 '+size(f.size/elapsed)+'/s':'';
+  const rate=f.size&&elapsed>=.3?' · 평균 '+(f.size/elapsed/1e6).toFixed(1)+' MB/s':'';
   entry.querySelector('small').textContent=(dir==='rx'?'수신':'발신')+' · '+size(f.size)+rate;
   entry.querySelector('small').style.whiteSpace='normal';
   entry.title='SHA-256 '+hash;
@@ -453,6 +469,7 @@ function record(f,dir,hash,url){
     const save=document.createElement('a');save.textContent='다운로드';save.className='small button primary';save.download=f.name;save.href=url;entry.append(save);artifacts.add(url);
     unsaved.add(url);save.onclick=()=>{unsaved.delete(url);save.textContent='다시 저장'};
   }
+  if(native&&dir==='rx'&&!f.pick)button(entry,'folder'+f.id,'폴더 열기',()=>post('pref','folder','1'));
   $('entries').prepend(entry);show('history');log((dir==='rx'?'수신':'발신')+' 완료 · '+size(f.size)+rate+' · SHA-256 일치');
 }
 $('clear').onclick=()=>{if(unsaved.size&&!confirm('아직 저장하지 않은 다운로드도 사라집니다. 기록을 지울까요?'))return;
@@ -461,12 +478,13 @@ function cancel(dir,remote=false,why=''){
   const f=current(dir);if(!f)return;
   if(dir==='rx'){
     rx=null;f.writer?.abort().catch(()=>{});f.parts=[];
-  }else{tx=null;f.run=null}
+  }else{if(f.file.key)pipe('release',f.file.key).catch(()=>{});tx=null;f.run=null}
   if(!remote)send({cmd:dir==='rx'?'reject':'stop',id:f.id,why});
   if(why){log(why);if(f.auto)post('notice','failed',f.name+' · '+why)}
   if(view==='transfer')render();
 }
 function offer(f){
+  if(f.file.key&&!link?.vpn)return err('라드민으로 다시 연결해 주세요.');
   err();f.phase='waiting';f.run=null;
   if(!send({cmd:'offer',id:f.id,name:f.name,size:f.size}))f.phase='held';
   render();
@@ -476,7 +494,17 @@ function selected(file){
   tx={file,name:file.name,size:file.size,id:nonce(),offset:0};
   offer(tx);
 }
-$('drop').onclick=()=>$('picker').click();
+let choosing=false;
+$('drop').onclick=async()=>{
+ if(!link?.vpn)return $('picker').click();
+ if(choosing||tx)return;
+ const session=link,key=nonce();choosing=true;$('drop').disabled=true;
+ try{
+   const info=JSON.parse(await pipe('choose',key));
+   if(session===link&&!tx)selected({...info,key});else await pipe('release',key);
+ }catch(e){if(e.name!=='AbortError')err('파일을 열지 못했습니다. 사용 중인 파일은 저장 후 다시 선택하세요.')}
+ finally{choosing=false;$('drop').disabled=false}
+};
 $('picker').onchange=e=>{selected(e.target.files[0]);e.target.value=''};
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>e.preventDefault());
@@ -493,8 +521,8 @@ async function accept(f,disk,resume=false,auto=false){
   err();f.phase='saving';render();
   try {
     if(!resume){
-      if(auto){
-        f.writer=autoWriter(f);f.auto=true;
+      if(native){
+        f.pick=!auto&&disk;f.writer=nativeWriter(f,f.pick);f.auto=auto;
         await f.writer.begin();
         if(rx!==f){await f.writer.abort().catch(()=>{});return}
         if(link!==a){await f.writer.abort().catch(()=>{});f.writer=null;return}
@@ -505,43 +533,73 @@ async function accept(f,disk,resume=false,auto=false){
         if(link!==a||rx!==f){await stream.abort();return}
         f.writer=stream;
       }else if(f.size>ramLimit)throw Error();
-      f.hash=sha256.create();f.parts=[];f.offset=0;
+      f.hash=native?true:sha256.create();f.parts=[];f.offset=0;
     }
     if(f.writing)await f.writing;
+    if(native)await f.writer.bind(a.vpn?a.id:'');
     if(link!==a||rx!==f)return;
     f.started??=performance.now();f.phase='active';f.ack=f.offset;resetRate(f);render();
     send({cmd:'ok',id:f.id,offset:f.offset},a);
   }catch(e){
-    if(auto){
+    if(native){
       f.writer?.abort().catch(()=>{});f.writer=null;f.auto=false;
-      if(rx===f)post('notice','failed','받을 위치를 직접 선택하세요.');
+      if(auto&&rx===f)post('notice','failed','받을 위치를 직접 선택하세요.');
     }
     if(link!==a||rx!==f)return;
     f.phase='offered';render();
-    if(e.name!=='AbortError')err('저장 위치를 열 수 없습니다. 다른 폴더나 다운로드를 선택하세요.');
+    if(e.name!=='AbortError')err(e.message==='space'?'저장 공간이 부족합니다.':'저장 위치를 열 수 없습니다. 다른 폴더나 다운로드를 선택하세요.');
   }
+}
+async function drain(a,f){
+ if(f.phase==='paused')return sleep(60);
+ if(a.dc.bufferedAmount<=4*MiB)return sleep(2);
+ a.dc.bufferedAmountLowThreshold=MiB;
+ await new Promise(resolve=>{
+   const finish=()=>{clearTimeout(timer);a.dc.removeEventListener('bufferedamountlow',finish);resolve()};
+   const timer=setTimeout(finish,80);
+   a.dc.addEventListener('bufferedamountlow',finish,{once:true});
+ });
 }
 async function pump(a,f,offset){
   const run=f.run=nonce(),valid=()=>link===a&&tx===f&&f.run===run;
   const hash=sha256.create();
   f.started??=performance.now();f.offset=offset;f.sent=offset;f.phase=offset?'prefix':'active';render();resetRate(f);
   try{
+    if(f.file.key){
+      if(!a.vpn){f.phase='held';err('라드민으로 다시 연결해 주세요.');render();return}
+      let pos=0,digest='';
+      do{
+        if(!valid())return;
+        if(pos===offset&&f.phase==='prefix'){f.phase='active';render()}
+        while(valid()&&(f.phase==='paused'||f.sent-f.offset>=32*MiB))await sleep(f.phase==='paused'?65:2);
+        if(!valid())return;
+        const next=Math.min(pos+MiB,pos<offset?offset:f.size);
+        if(pos>=offset)f.sent=next;
+        digest=await pipe('stream',f.file.key,JSON.stringify({session:a.id,pos,skip:offset}));
+        pos=next;
+      }while(pos<f.size);
+      if(!valid())return;
+      if(!digest)throw Error('hash');
+      f.digest=digest;f.phase='finish';render();
+      send({cmd:'end',id:f.id,hash:digest},a);return
+    }
     for(let pos=0;pos<offset&&valid();pos+=4*MiB){
       const block=await f.file.slice(pos,Math.min(pos+4*MiB,offset)).arrayBuffer();
       hash.update(new Uint8Array(block));
     }
     if(!valid())return;
     if(f.phase==='prefix'){f.phase='active';render()}
-    const limit=Math.min(FRAME,a.pc.sctp?.maxMessageSize||FRAME);
+    const limit=a.vpn?MiB:Math.min(FRAME,a.pc.sctp?.maxMessageSize||FRAME);
     while(valid()&&f.sent<f.size){
       const data=new Uint8Array(await f.file.slice(f.sent,f.sent+MiB).arrayBuffer());
       if(!data.length)throw Error();
       if(!valid())return;
       hash.update(data);
       for(let i=0;i<data.length;i+=limit){
-        while(valid()&&(f.phase==='paused'||a.dc.bufferedAmount>2*MiB||f.sent-f.offset>=8*MiB))await sleep(12);
+        while(valid()&&(f.phase==='paused'||a.dc.bufferedAmount>4*MiB||f.sent-f.offset>=32*MiB))await drain(a,f);
         if(!valid())return;
-        const chunk=data.subarray(i,i+limit);a.dc.send(chunk);f.sent+=chunk.length;
+        const chunk=data.subarray(i,i+limit);f.sent+=chunk.length;
+        if(a.vpn)await pipe('send',a.id,chunk);else a.dc.send(chunk);
       }
     }
     if(!valid())return;
@@ -557,17 +615,18 @@ async function pump(a,f,offset){
 async function receive(a,buffer){
   const f=rx;
   if(!f||!['active','paused'].includes(f.phase))return;
-  if(!buffer.byteLength||buffer.byteLength>FRAME||f.offset+buffer.byteLength>f.size)throw Error();
+  if(!buffer.byteLength||buffer.byteLength>65536||f.offset+buffer.byteLength>f.size)throw Error();
   const data=new Uint8Array(buffer);
   try{
     f.writing=(async()=>{
       if(f.writer)await f.writer.write(data);else f.parts.push(data);
-      f.hash.update(data);f.offset+=data.length;
+      if(!native)f.hash.update(data);
+      f.offset+=data.length;
     })();
     await f.writing;
   }catch{if(rx===f){cancel('rx',false,'디스크 기록 실패');err('파일 저장에 실패했습니다. 남은 공간과 쓰기 권한을 확인하세요.')}return}
   if(a!==link||rx!==f)return;
-  if(f.offset-f.ack>=256*1024||f.offset===f.size){
+  if(f.offset-f.ack>=(f.offset<MiB?65536:512*1024)||f.offset===f.size){
     f.ack=f.offset;send({cmd:'ack',id:f.id,offset:f.offset},a);
   }
   meter('rx');
@@ -575,16 +634,16 @@ async function receive(a,buffer){
 const done=new Map();
 async function finish(a,f,m){
   f.phase='verify';render();
-  const digest=hex(f.hash.digest());
-  if(f.offset!==f.size||digest!==m.hash){cancel('rx',false,'SHA-256 불일치');err('파일 검증에 실패해 저장을 취소했습니다.');return}
+  const digest=native?m.hash:hex(f.hash.digest());
+  if(f.offset!==f.size||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||digest!==m.hash){cancel('rx',false,'SHA-256 불일치');err('파일 검증에 실패해 저장을 취소했습니다.');return}
   let url;
   try{
-    if(f.writer)await f.writer.close();
+    if(f.writer)await f.writer.close(digest);
     else url=URL.createObjectURL(new Blob(f.parts));
-  }catch{if(rx===f){cancel('rx',false,'저장 실패');err('파일을 저장하지 못했습니다.')}return}
+  }catch(e){if(rx===f){const why=e.message==='SHA-256'?'SHA-256 불일치':'저장 실패';cancel('rx',false,why);err(why+' · 파일을 저장하지 않았습니다.')}return}
   if(rx!==f){if(url)URL.revokeObjectURL(url);return}
   rx=null;done.set(f.id,digest);record(f,'rx',digest,url);render();
-  if(f.auto)post('notice','saved',f.name+' · '+size(f.size));
+  if(native)post('notice','saved',f.name+' · '+size(f.size));
   if(send({cmd:'done',id:f.id,hash:digest},a))note(url?'검증 완료 · 다운로드를 눌러 저장하세요.':'검증과 저장이 완료됐습니다.');
 }
 async function onPacket(a,data){
@@ -603,7 +662,7 @@ async function onPacket(a,data){
       return;
     }
     if(rx){send({cmd:'reject',id:m.id,why:'busy'});return}
-    if(m.size>ramLimit&&!window.showSaveFilePicker&&!automatic){send({cmd:'reject',id:m.id,why:'large'});err('128 MiB를 넘는 파일은 PC용 Chrome 또는 Edge에서 받으세요.');return}
+    if(!native&&m.size>ramLimit&&!window.showSaveFilePicker&&!automatic){send({cmd:'reject',id:m.id,why:'large'});err('128 MiB를 넘는 파일은 PC용 Chrome 또는 Edge에서 받으세요.');return}
     rx={id:m.id,name,size:m.size,offset:0,phase:'offered'};err();render();note('파일 수신 요청이 도착했습니다.');
     if(native)post('notice','file',(automatic?'자동 수신 · ':'')+name+' · '+size(m.size));
     if(automatic)await accept(rx,true,false,true);
@@ -630,7 +689,7 @@ async function onPacket(a,data){
     tx.offset=m.offset;meter('tx');return;
   }
   if(m.cmd==='done'&&tx.digest&&tx.digest===m.hash){
-    record(tx,'tx',m.hash);tx=null;render();note('상대방이 파일을 받고 검증했습니다.');
+    record(tx,'tx',m.hash);if(tx.file.key)pipe('release',tx.file.key).catch(()=>{});tx=null;render();note('상대방이 파일을 받고 검증했습니다.');
   }
 }
 if(!window.RTCPeerConnection||!window.CompressionStream||!window.DecompressionStream||!window.isSecureContext){
@@ -638,3 +697,9 @@ if(!window.RTCPeerConnection||!window.CompressionStream||!window.DecompressionSt
   err('최신 Chrome 또는 Edge에서 로컬 파일을 직접 열어 주세요.');
 }
 log('준비 완료');
+if(native)post('ready');
+
+
+pulse($,()=>[tx,rx]);
+
+

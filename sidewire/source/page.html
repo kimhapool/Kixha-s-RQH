@@ -3,171 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Sidewire · P2P 파일 전송</title>
-<style>
-:root{--paper:#f3f6fb;--white:#fff;--line:#dbe2ed;--ink:#16233b;--soft:#53627a;--blue:#2057d8;--deep:#1745b3;--tint:#eaf1ff;--mesh:#c6d7f4;--art:#f2f7ff;--ok:#057459;--bad:#b13535;font:15px/1.55 "Segoe UI Variable","Segoe UI","Malgun Gothic",sans-serif;color:var(--ink);background:var(--paper);word-break:keep-all;overflow-wrap:anywhere}
-*{box-sizing:border-box}
-body{margin:0;padding:0 max(18px,env(safe-area-inset-right)) env(safe-area-inset-bottom);min-height:100svh;display:flex;flex-direction:column}
-header,main,footer{width:100%;max-width:760px;margin-inline:auto}
-header,footer,.row,.tools,.title,.chip,.actions,button,.button{display:flex;align-items:center;gap:10px}
-header{padding:28px 0 20px}
-.wordmark{font:750 24px/1 "Segoe UI",sans-serif;letter-spacing:-1.2px;display:flex;align-items:center;gap:9px}
-.brand{width:36px;height:36px}
-.space{flex:1;min-width:0}
-.chip{font-size:13px;font-weight:600;color:var(--soft);gap:7px}
-.chip:before{content:"";width:8px;height:8px;background:currentColor;border-radius:100%}
-.live{color:var(--ok)} .warn{color:var(--bad)} .wait{color:var(--blue)}
-button,.button{justify-content:center;appearance:none;cursor:pointer;min-height:45px;font:inherit;font-weight:650;padding:10px 17px;color:var(--ink);border:1px solid var(--line);background:var(--white);border-radius:11px;white-space:nowrap;transition:background-color .15s,color .15s,transform .15s ease-out;touch-action:manipulation}
-button:disabled{opacity:.55;cursor:default}
-button.icon{padding:9px;min-height:40px;background:transparent;border-color:transparent;color:var(--soft)}
-.primary{background:var(--blue);border-color:transparent;color:#fff}
-.pale{background:var(--tint);border-color:transparent;color:var(--blue)}
-.danger{color:var(--bad)}
-.small{font-size:13px;min-height:38px;padding:7px 12px}
-svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
-@media(hover:hover){button:not(:disabled):hover,.button:hover,button.icon:hover{background:var(--tint);color:var(--blue)}button.primary:not(:disabled):hover{background:var(--deep);color:white}}
-button:active:not(:disabled){transform:scale(.98)}
-button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
-main{margin-block:auto}
-.panel,dialog{background:var(--white);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 12px 36px #16356808}
-.scene{background-color:var(--art);background-image:radial-gradient(var(--mesh) .95px,transparent 1px);background-size:16px 16px;background-position:center;position:relative;height:205px;display:grid;place-items:center;border-bottom:1px solid var(--line)}
-.scene>svg{height:auto;width:min(470px,100%);display:block}
-#wire{stroke:var(--blue);stroke-dasharray:4 9;stroke-linecap:round}
-.body{padding:32px 36px 36px}
-h1,h2,p,h3{margin:0}
-h1{font-size:26px;letter-spacing:-1px;line-height:1.3}
-h2{font-size:18px;letter-spacing:-.5px}
-h3{font-size:15px}
-.muted,small,.caption,footer{font-size:13px;color:var(--soft)}
-.actions{margin-top:22px;flex-wrap:wrap}
-.actions>button,.actions>.button{min-width:0;flex:1}
-#start .actions>button{min-height:60px;font-size:17px}
-.title{min-width:0;justify-content:space-between}
-.tools{flex-wrap:wrap}
-.tools button{flex:1}
-.field{margin-top:19px}
-label,.label{font-size:14px;display:flex;align-items:center;gap:9px;font-weight:650;margin-bottom:8px}
-.label .space,label .space{font-weight:400}
-textarea{display:block;width:100%;min-height:75px;resize:vertical;background:var(--paper);border:1px solid var(--line);border-radius:10px;font:13px/1.6 Consolas,monospace;padding:12px;color:var(--ink);overflow-wrap:anywhere;word-break:break-all}
-textarea:read-only{min-height:56px;color:var(--soft)}
-textarea::placeholder{color:var(--soft)}
-button.back{padding:4px 8px 4px 0;border:0;background:none;color:var(--soft);min-height:32px;font-size:14px}
-.scene.tight{height:105px}
-.scene.tight>svg{width:248px}
-#problem{color:var(--bad);font-size:14px;margin:12px 0 0}
-#problem:empty{display:none}
-.footline{display:flex;align-items:center;gap:9px;margin-top:20px;flex-wrap:wrap}
-.footline button{background:none;border:none;color:var(--soft);padding:7px 0}
-.footline button:hover{color:var(--blue)}
-.footline svg{width:17px}
-footer{padding:20px 0 24px;font:12px/1.5 "Segoe UI",sans-serif;justify-content:space-between}
-#drop{width:100%;margin-top:24px;min-height:126px;border:1.5px dashed var(--blue);background:var(--art);color:var(--blue);font-size:17px;flex-direction:column}
-#drop svg{height:30px;width:30px}
-#drop.over{background:var(--tint);outline:2px solid var(--blue)}
-.file{padding-top:22px;margin-top:22px;border-top:1px solid var(--line)}
-.file .name{font-size:16px;font-weight:650;line-height:1.45;overflow-wrap:anywhere;word-break:break-all}
-.file .row{align-items:flex-start;margin-bottom:12px}
-.file .symbol{border-radius:11px;padding:11px;display:flex;background:var(--tint);color:var(--blue)}
-.file .tools{margin-top:14px}
-.track{border-radius:6px;height:7px;background:var(--line);overflow:hidden}
-.bar{background:var(--blue);height:100%;transform-origin:left;transform:scaleX(0)}
-.measures{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--soft);font-size:13px;margin-top:8px;font-variant-numeric:tabular-nums}
-.history{padding-top:22px}
-.history .title{margin-bottom:6px}
-.entry a{text-decoration:none}
-#note{pointer-events:none}
-.entry{padding:12px 0;display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);font-size:14px}
-.entry .space{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.entry small{display:block}
-.entry .i{color:var(--blue)}
-.mono{font:600 14px/1.6 Consolas,monospace;letter-spacing:.6px}
-#stats{display:flex;align-items:center;gap:15px;margin-top:12px;flex-wrap:wrap}
-dialog{color:var(--ink);padding:25px;width:min(92vw,520px);max-height:90svh;overflow:auto}
-dialog::backdrop{background:#07182d65}
-dialog ol{padding-left:22px}
-dialog li{margin:12px 0}
-dialog p{margin-top:15px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-radius:10px;padding:14px;font:13px/1.7 Consolas,'Malgun Gothic',monospace;max-height:48vh;overflow:auto}
-#note{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 18px;background:var(--ink);color:var(--white);border-radius:12px;max-width:92vw;width:max-content;box-shadow:0 4px 18px #10204018;font-size:14px;z-index:5}
-[hidden]{display:none!important}
-.tabs{background:var(--paper);border:1px solid var(--line);padding:4px;border-radius:14px;display:flex;gap:4px;margin-bottom:24px}
-.tabs button{flex:1;min-height:39px;border:0;background:transparent;color:var(--soft);font-size:14px;padding:8px}
-.tabs button[aria-pressed=true]{background:var(--white);box-shadow:0 1px 4px #1c35641a;color:var(--blue)}
-.vpnTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 12px}
-.vpnTools select,.vpnTools input{background:var(--white);color:var(--ink);min-width:0;flex:1;border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit;min-height:40px}
-.vpnTools select:focus-visible,.vpnTools input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.vpnTools select{max-width:100%;flex-basis:140px;font-size:14px}
-.peer{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:15px 0}
-.peer .peerName{font-weight:650;overflow-wrap:anywhere}
-.peer small{display:block;line-height:1.6;overflow-wrap:anywhere}
-.peer .chip{font-size:12px;white-space:nowrap}
-.peer .mark{width:40px;height:40px;background:var(--paper);border-radius:12px;display:grid;place-items:center;color:var(--soft)}
-.peer.ready .mark{background:var(--tint);color:var(--blue)}
-#selfLine{margin:7px 0 0}
-#route,#selfLine{overflow-wrap:anywhere;min-width:0}
-#vpnSummary{margin-bottom:10px}
-#roster .peer button{margin-right:4px}
-#roster{max-height:min(40vh,390px);overflow:auto;scrollbar-width:thin}
-#roster:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-#vpnEmpty{padding:25px 0;border-top:1px solid var(--line);text-align:center}
-#vpnRequest{padding:18px;background:var(--art);margin-top:18px;border-radius:12px}
-#vpnWho{font-weight:650;overflow-wrap:anywhere}
-@media(max-width:550px){.peer{gap:8px;display:grid;grid-template-columns:minmax(0,1fr) auto}.peer .mark{display:none}.peer .space{grid-column:1;grid-row:1/3}.peer .chip{grid-column:2}.tabs button{font-size:13px;min-height:42px}.vpnTools select{flex-basis:90px}.peer button{grid-column:2}.peer .chip:before{width:6px;height:6px}}
-@media(prefers-reduced-motion:no-preference){.view:not([hidden]),dialog[open],#note:not([hidden]){animation:show .18s ease-out}@keyframes show{from{opacity:0}to{opacity:1}}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-@media(max-width:580px){.body{padding:22px 18px 24px}.scene{height:152px}.scene.tight{height:84px}.scene.tight>svg{width:200px}header{padding:18px 0}.wordmark{font-size:21px}.brand{width:31px;height:31px}.chip{font-size:12px}h1{font-size:22px}#start .actions{flex-direction:column}#start .actions>button{width:100%;min-height:52px}button,.button{padding:10px 12px;font-size:14px}.small{min-height:42px;font-size:13px}textarea{font-size:16px}.title{flex-wrap:wrap}.footline{margin-top:12px}.actions{gap:8px}.tools{gap:6px}#stats{gap:8px 14px}.entry{flex-wrap:wrap}.entry .space{min-width:96px}.body .row{gap:8px}dialog{padding:17px}.file .symbol{padding:8px}}
-@media(prefers-color-scheme:dark){:root{--paper:#101520;--art:#182338;--white:#171f2d;--line:#344258;--ink:#eff4ff;--soft:#b2c1d8;--blue:#94baff;--deep:#1540ac;--mesh:#2b4164;--tint:#233656;--bad:#ff9b9b;--ok:#61dab2}.primary{background:#2759ce}.scene{color-scheme:dark}}
-#settings{width:min(92vw,466px)}
-#settings .title{margin-bottom:10px}
-.option{display:flex;align-items:center;gap:14px;min-height:75px;border-top:1px solid var(--line);padding:14px 0;font-size:15px;font-weight:600;margin:0}
-.option small{display:block;font-weight:400;margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
-.switch{width:46px;height:26px;appearance:none;flex:none;background:#687893;border-radius:16px;cursor:pointer;margin:0;padding:3px}
-.switch:checked{background:#225ae2}
-.switch:before{content:"";display:block;border-radius:100%;width:20px;height:20px;background:white;transition:transform .16s ease-out}
-.switch:checked:before{transform:translateX(20px)}
-.switch:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-#settingsError:empty{display:none}
-#settingsError{color:var(--bad);font-size:14px;margin-top:6px}
-#settings h2{font-size:21px}
-#autoFlag{color:var(--ok);font-weight:600}
-@media(prefers-reduced-motion:reduce){.switch:before{transition:none}}
-@media(max-width:440px){header{gap:4px}header button.icon{padding:6px}.wordmark{gap:5px;font-size:18px}.brand{width:26px;height:26px}header .chip{font-size:11px;gap:4px}}
-</style>
-</head>
-<body>
-<header>
-<div class="wordmark"><svg class="brand" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#225ae2"/><path fill="none" stroke="white" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" d="M9 15h21l-6-6m7 16H10l6 6"/></svg>Sidewire</div>
-<div class="space"></div><span class="chip" id="state" role="status">연결 전</span>
-<button id="settingsBtn" class="icon" aria-label="설정" title="설정" data-i="settings" hidden></button>
-<button id="how" class="icon" aria-label="사용 방법" data-i="help"></button>
-</header>
-<main>
-<article class="panel">
-<div class="scene" id="scene" aria-hidden="true">
-<svg viewBox="0 0 500 202" fill="none">
-<defs><g id="pc">
-<ellipse cx="84" cy="159" rx="78" ry="10" fill="#759bdd" opacity=".16"/>
-<g stroke="#254782" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
-<path d="M27 133V57q0-10 10-10h94q10 0 10 10v76" fill="#c5dbff"/>
-<rect x="34" y="54" width="100" height="73" rx="4" fill="#f8fbff"/>
-<path d="M27 133h114l16 16v4q0 5-7 5H18q-7 0-7-5v-4z" fill="#d2e4ff"/>
-<path d="M11 149h146M27 133h114m-73 16 2-5h28l2 5M41 138h86" />
-</g>
-<path d="M63 79q0-4 4-4h12l6 5h17q4 0 4 4v20q0 4-4 4H67q-4 0-4-4z" fill="#2359d8"/>
-<path d="M62 88q.5-3 4-3h37q4 0 5 3l-3 18q-1 3-4 3H68q-4 0-4-3z" fill="#588eff"/>
-</g></defs>
-<use href="#pc" x="8"/><use href="#pc" x="324"/>
-<path id="wire" stroke-width="3" d="M165 101H335"/>
-<g fill="#2963e3"><circle cx="164" cy="101" r="4"/><circle cx="336" cy="101" r="4"/><circle cx="250" cy="101" r="25" stroke="var(--art)" stroke-width="6"/></g>
-<path d="M239 96h21l-5-5m6 15h-21l5 5" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-</div>
+<style>/* CSS */</style></head>
+<body data-view="start">
+<main id="scene">
+<aside><div class="badge"><svg viewBox="0 0 32 32" fill="none"><path d="M5 12H27L21 6M27 20H5L11 26" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<button id="dashboard" title="연결" aria-label="연결" class="icon active" data-i="signal"></button>
+<button id="recent" title="전송 기록" aria-label="전송 기록" class="icon" data-i="clock"></button>
+<button id="diagnose" class="icon" data-i="pulse" aria-label="연결 진단" title="연결 진단"></button>
+<div class="space"></div>
+<button id="how" class="icon" aria-label="사용 방법" title="사용 방법" data-i="help"></button>
+<button id="settingsBtn" class="icon" aria-label="설정" title="설정" data-i="settings"></button>
+</aside>
+<article><header><b>Sidewire</b><span class="chip" id="state" role="status">연결 전</span><div class="space"></div><span id="autoFlag" hidden>자동 수신</span><span id="mode">WebRTC · P2P</span></header>
 <div class="body">
 <nav id="tabs" class="tabs" aria-label="연결 방식" hidden><button id="tabDirect" aria-pressed="true">일반 P2P</button><button id="tabVpn" aria-pressed="false">Radmin VPN</button></nav>
 <section id="start" class="view">
-<h1>기기 연결</h1>
+<div class="wave" aria-hidden="true"><canvas id="loom"></canvas></div><h1>기기 연결</h1>
 <div class="actions"><button id="invite" class="primary" data-i="plus">초대 만들기</button><button id="join" data-i="enter">초대받기</button></div>
 </section>
 <section id="vpn" class="view" hidden>
@@ -202,7 +56,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 <section id="transfer" class="view" hidden>
 <div class="title"><h1>파일 전송</h1><button class="small danger" id="leave" data-i="off">연결 끊기</button></div>
 <div id="stats" class="muted"><span id="route">직접 연결</span><span id="ping"></span><span>확인 번호 <b class="mono" id="verify"></b></span></div>
-<div id="rx" class="file" hidden></div>
+<section class="chart">
+<div class="metrics"><div><span data-i="upRight">보내기</span><b id="txSpeed">0.0</b> MB/s</div><div><span data-i="downLeft">받기</span><b id="rxSpeed">0.0</b> MB/s</div><div class="space"></div><button id="range" class="small">최근 60초</button></div>
+<div class="graph"><canvas id="plot" role="img" aria-label="전송 속도 변화"></canvas></div>
+<div class="axis"><span>60초 전</span><span>45초</span><span>30초</span><span>15초</span><span>현재</span></div>
+</section>
+<div id="rx"  class="file" hidden></div>
 <div id="tx" class="file" hidden></div>
 <input type="file" id="picker" hidden>
 <button id="drop" data-i="upload">파일 선택 또는 끌어놓기</button>
@@ -211,23 +70,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border-r
 <div id="restore" class="footline" hidden><span class="muted space">중단된 전송 보관 중</span><button class="danger small" id="forget">전송 취소</button></div>
 <div class="history" id="history" hidden><div class="title"><h2>전송 기록</h2><button class="back" id="clear">지우기</button></div><div id="entries"></div></div>
 </div>
-</article>
-<div class="footline"><button class="small" id="diagnose" data-i="pulse">연결 진단</button><div class="space"></div><span class="muted" id="mode">WebRTC · P2P</span></div>
-</main>
-<footer><span>Sidewire 1.3.0</span><span id="autoFlag" hidden>자동 수신 켜짐</span><span>Powered By Kixha's R.Q.H</span></footer>
-<dialog id="settings" aria-labelledby="settingsTitle">
+</article></main><dialog id="historyView"><div class="title"><h2>전송 기록</h2><button class="icon" data-i="x" id="exitHistory" aria-label="닫기"></button></div><div id="past"></div></dialog><dialog id="settings" aria-labelledby="settingsTitle">
 <div class="title"><h2 id="settingsTitle">설정</h2><button class="icon" id="settingsClose" data-i="x" aria-label="닫기"></button></div>
-<label class="option"><span class="space">Windows 시작 시 자동 실행<small>로그인하면 트레이에서 시작합니다.</small></span><input class="switch" role="switch" type="checkbox" id="startupToggle"></label>
-<label class="option"><span class="space">수락 없이 받기<small>파일을 자동 저장하고 라드민 연결 요청도 자동 수락합니다. 신뢰하는 네트워크에서만 켜세요.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
-<div class="option"><span class="space">자동 수신 폴더<small id="folderPath" dir="auto"></small></span><button class="small" id="openFolder">폴더 열기</button></div>
-<div id="settingsError" role="alert"></div>
+<div id="desktopOptions" hidden><label class="option"><span class="space">Windows 시작 시 자동 실행<small>로그인하면 트레이에서 시작합니다.</small></span><input class="switch" role="switch" type="checkbox" id="startupToggle"></label>
+<label class="option"><span class="space">수락 없이 받기<small>라드민 연결 요청도 자동 수락합니다. 신뢰하는 망에서만 켜세요.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
+<div class="option"><span class="space">기본 수신 폴더<small id="folderPath" dir="auto"></small></span><button class="small" id="openFolder">폴더 열기</button></div>
+<label class="option"><span class="space">자동 업데이트<small id="updatesText">Sidewire 1.4.0</small></span><input class="switch" role="switch" type="checkbox" id="updatesToggle"></label>
+<button class="small" id="check" data-i="reset">업데이트 확인</button>
+<div id="settingsError" role="alert"></div></div>
+<section class="credits"><h3>크레딧</h3><div>Powered By Kixha's R.Q.H</div><div>기여 : kophenthyst, jini0407</div></section>
 </dialog>
 <dialog id="dialog"><div class="title"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="닫기" data-i="x"></button></div>
 <section id="manual">
 <div id="vpnHelp" hidden>
 <h3>Windows에서 계속 받기</h3>
 <p>창을 닫으면 트레이에서 대기합니다. 종료하려면 트레이 아이콘을 우클릭하세요. 요청 알림을 누르면 창이 열립니다. 설정에서 자동 실행과 파일 자동 수신을 변경할 수 있습니다.</p>
-<h3>Radmin VPN · Windows EXE</h3>
+<h3>Radmin VPN · Windows</h3>
 <ol><li>두 PC를 같은 라드민 네트워크에 연결하고 양쪽에서 <b>Radmin VPN</b> 탭을 선택하세요.</li>
 <li>라드민 창을 열어 두면 멤버 이름과 네트워크를 불러옵니다. 최근 응답한 멤버만 표시됩니다. ‘전송 불가’는 라드민에서만 응답한 경우입니다. 방화벽이 응답을 막으면 온라인이어도 보이지 않을 수 있습니다.</li>
 <li>전송 가능한 상대에게 연결을 요청하세요. 목록에서 찾지 못하면 <b>IP 확인</b>에 상대의 라드민 주소를 입력하세요.</li>

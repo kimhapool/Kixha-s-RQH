@@ -1,1 +1,7 @@
+*.png binary
+*.ico binary
+*.woff2 binary
+*.txt -text
+*.rs text eol=lf
+*.js text eol=lf
 page.html text eol=lf

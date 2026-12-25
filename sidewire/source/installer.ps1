@@ -1,8 +1,9 @@
-param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.2.99',[string]$FixtureExe)
+﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.3.0',[string]$FixtureExe)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROLL_FORWARD='Major'
 $wix=Join-Path $PSScriptRoot '.tools/wix.exe'
+if($env:SIDEWIRE_WIX){$wix=$env:SIDEWIRE_WIX}
 if(!(Test-Path -LiteralPath $wix)){
     dotnet tool install wix --tool-path .tools --version 5.0.2 --source https://api.nuget.org/v3/index.json
     if($LASTEXITCODE){throw 'WiX install failed'}
@@ -34,3 +35,4 @@ if($PublishFeed){
     if($LASTEXITCODE){throw 'Signing failed'}
 }
 Get-FileHash $out | Format-List Hash,Path
+

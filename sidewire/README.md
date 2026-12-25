@@ -1,51 +1,52 @@
 # Sidewire
 
-Sidewire 1.3.0 transfers files between two people over WebRTC or Radmin VPN without router port forwarding. Both people can send and receive at the same time.
+Sidewire 1.4.0 is a two-way file transfer app for Windows 10 and 11 x64. It supports direct WebRTC connections and Radmin VPN. Neither mode requires router port forwarding or a paid Sidewire service.
 
-- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/be575492b6c2ed2cc4acb90c68cec3c1fb670c09/sidewire/Sidewire.msi) · MSI installer for the current user.
-- [Sidewire-Windows.zip](./Sidewire-Windows.zip) contains the MSI, standalone HTML, Korean guide and WebView2 notices.
-- [source/](./source/) contains the matching C# and JavaScript sources, [build instructions](./source/BUILD.md) and tests.
-- [한국어 사용법](./source/사용법.txt) covers setup, transfer limits and troubleshooting.
+- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire.msi) · MSI installer for the current user
+- [Windows ZIP](./Sidewire-Windows.zip) · installer, standalone HTML, Korean guide and licenses
+- [Source](./source/) · [build and test instructions](./source/BUILD.md)
+- [한국어 사용법](./source/사용법.txt) · 설치, 전송, 이어받기와 문제 해결
 
-## Background receiving on Windows
+## Pulse in 1.4.0
 
-Quit older portable copies using **종료** in the tray before installing the MSI. Open Sidewire from the Start menu. Closing or minimizing the window leaves it running in the tray. Click a notification to view a request.
+The Windows host, Radmin transport, disk writes, tray integration and updater now run in Rust. WebView2 displays the interface and provides the WebRTC data channel. The live chart shows measured send and receive rates over 15, 60 or 120 seconds. It respects reduced-motion preferences.
 
-The installed app checks GitHub at startup and every four hours. Choose **업데이트 확인** in the tray for a manual check. Updates wait until connections and transfers finish, downloads are saved and dialogs are closed. Windows Installer shows progress and restarts the app after a successful upgrade. The updater verifies a signed version and SHA-256 digest using the embedded public key. The MSI itself does not carry a Windows publisher certificate.
+![Sidewire Pulse](./source/docs/home.png)
 
-On first launch the EXE adds a shortcut to the current user's Startup folder. At sign-in it starts in the tray and remembers your last connection mode. Turn off **Windows 시작 시 자동 실행** in Settings before removing the app.
+Quit a running portable copy from its tray menu before installing. Start Sidewire from the Start menu. Closing or minimizing its window leaves it running in the tray. Click a notification or the tray icon to reopen it. Windows startup is enabled on the first run and can be turned off in Settings. Existing settings are retained.
 
-**수락 없이 받기** is off by default. In 1.2.1 it automatically accepts incoming Radmin connections and saves incoming files in **Downloads → Sidewire**, even while the app is in the tray. A Windows notification identifies the automatically connected peer. Sidewire verifies each file before saving and adds a number to duplicate names.
+The installed app checks GitHub at startup and every four hours. Settings includes **자동 업데이트** and **업데이트 확인**. Installation waits until connections, transfers and open dialogs are finished. The app verifies the signed version and SHA-256 digest of the MSI before installation and restarts in the previous window or tray mode. The MSI has no Windows publisher certificate.
 
-**Upgrading from 1.2.0 keeps your existing setting.** If you previously enabled automatic file receiving, it now accepts Radmin connections too. Any reachable peer on your Radmin networks can send files regardless of the list filter. Use this only on trusted networks. Turning it off restores manual approval for new requests. To end an existing connection, select **연결 끊기**.
+![Startup, receiving, updates and credits](./source/docs/settings.png)
 
-![Windows settings for startup and automatic receiving](./source/docs/settings.png)
+## Send and receive
 
-## Send a file
+1. Open Sidewire on both devices. For **일반 P2P**, one person creates an invitation. Exchange the invitation and response codes privately. For **Radmin VPN**, join the same VPN, select the Radmin tab on both PCs, then connect to an available member.
+2. Compare the eight verification characters on a trusted voice call. Disconnect if they differ. Select or drop a file. In Radmin mode the Windows file picker lets Rust read the source directly.
+3. On Windows, **바로 저장** writes directly to Downloads → Sidewire without opening a browser. **저장 위치 선택** lets you pick another destination. Files are verified before the final name appears. Duplicate names receive a number. Use an NTFS location that supports Windows zone information.
+4. To resume a transfer, leave both processes running. Reconnect to the same person and choose **다시 전송 요청** followed by **이어서 받기**. Exiting or reloading loses the transfer state.
 
-1. Install the MSI on both Windows 10 or 11 PCs with .NET Framework 4.8 and WebView2. For WebRTC only, you can also open `Sidewire.html` from the ZIP in Chrome or Edge.
-2. Choose a connection method.
-   - **일반 P2P** — Select **초대 만들기** and send the invitation privately. The other person selects **초대받기**, pastes it and selects **응답 만들기**. Paste their reply and select **연결하기**. Codes can contain IP addresses. WebRTC uses Cloudflare STUN and has no TURN fallback.
-   - **Radmin VPN** — Join the same Radmin VPN network, open the member list and select the **Radmin VPN** tab in both Windows apps. Select **연결** beside an available peer. The other person selects **연결 수락** unless automatic receiving is on. Discovery uses UDP 43867 and the TLS connection uses TCP 43867.
-3. Compare the eight characters shown under **확인 번호** over a trusted voice call. Disconnect if they differ. Pick a file or drop it into the transfer window. The recipient approves each file unless automatic receiving is enabled.
-4. Use **저장 위치 선택** for large files. **다운로드로 받기** keeps files up to 128 MiB in memory until you click **다운로드**. Wait for the SHA-256 check to finish.
+**수락 없이 받기** is off by default. Enabling it also accepts Radmin connections without confirmation, including requests from other reachable members regardless of the network filter. Use it only on trusted networks. An existing connection remains open until disconnected.
 
-![Radmin VPN tab with sample members and availability](./source/docs/radmin.png)
+The standalone HTML supports WebRTC. Its in-memory download option is limited to 128 MiB. Use a browser with a file-system picker for larger transfers. Direct connections may fail when peer-to-peer traffic is blocked. Sidewire has no TURN relay.
 
 ## Radmin availability
 
-While this tab is open, Sidewire reads names, groups and addresses from the local Radmin window through Windows accessibility APIs. It advertises availability on the VPN. The network selector filters the display only. If names are unavailable, use **IP 확인** with the other person's Radmin IPv4 address.
+![Radmin with example members](./source/docs/radmin.png)
+
+In Radmin mode the Windows app reads names, groups and addresses exposed by the local Radmin client's accessibility tree. Only recent responses appear. Use **IP 확인** if a peer does not appear. The network selector filters the display only.
 
 | Status | Meaning |
 | --- | --- |
-| 전송 가능 | Sidewire responded and can accept a connection. |
+| 전송 가능 | Sidewire responded and is available. |
 | 사용 중 | Sidewire is handling another connection. |
-| 전송 불가 | The VPN address answered a ping but Sidewire did not respond. |
+| 전송 불가 | A member responded on the VPN without a Sidewire response. |
 
-Only recent responses appear. A firewall that blocks both checks can hide an online member. A disconnected member may remain visible for up to about 20 seconds.
+## Verification
 
-## Checks and limits
+Two local Windows app instances exchanged 256 MiB and 64 MiB files and checked their SHA-256 digests. The final test measured 22.9 and 23.8 MB/s over WebRTC and 64.1 and 29.4 MB/s over the Radmin TLS transport on loopback. The 256 MiB TLS test included a pause, disconnect and resume. Other runs were slower, especially during connection startup. These local results do not guarantee a minimum rate between separate PCs. Real VPN throughput depends on both internet connections, disks and the VPN path.
 
-Keep both windows open to resume a transfer. Reconnect to the same person, then select **다시 전송 요청** on the sender and **이어서 받기** on the receiver. Closing or reloading either window loses the session.
+## Credits
 
-Local checks covered two-way transfers, request rejection, file verification and resuming a 144 MiB WebRTC transfer and a 12 MiB TLS transfer. The VPN test used two loopback addresses on one Windows PC. Transfers between separate PCs over Radmin VPN remain unverified.
+Powered By Kixha's R.Q.H
+기여 : kophenthyst, jini0407

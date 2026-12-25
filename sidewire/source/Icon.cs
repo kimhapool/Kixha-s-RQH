@@ -29,7 +29,7 @@ class Logo {
         alpha++;
         if(Arrow(u,v,n,thick)||Arrow(n-u,n-v,n,thick))white++;
       }
-      if(alpha>0)bmp.SetPixel(x,y,Color.FromArgb((int)Math.Round(255.0*alpha/(k*k)),34+221*white/alpha,90+165*white/alpha,226+29*white/alpha));
+      if(alpha>0)bmp.SetPixel(x,y,Color.FromArgb((int)Math.Round(255.0*alpha/(k*k)),105-97*white/alpha,249-212*white/alpha,187-160*white/alpha));
     }
     return bmp;
  }
@@ -65,3 +65,4 @@ class Logo {
    }
  }
 }
+

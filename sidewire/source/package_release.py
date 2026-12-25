@@ -1,18 +1,27 @@
 from pathlib import Path
-from zipfile import ZipFile,ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_DEFLATED
 from hashlib import sha256
-here=Path(__file__).parent
-out=here.parent/'outputs'
-def package(name,paths):
-    with ZipFile(out/name,'w',ZIP_DEFLATED,compresslevel=9) as z:
-        for path in paths:
-            z.write(path,path.name)
-    with ZipFile(out/name) as z:
+
+src=Path(__file__).resolve().parent
+out=src.parent/'outputs'
+names="""app.js pulse.js pulse.css page.html build.mjs build.rs build.ps1
+Cargo.toml Cargo.lock package.json package-lock.json BUILD.md Icon.cs sidewire.ico
+InstallerProbe.cs Sidewire.manifest Sidewire.wxs SignFeed.cs UpdatePublic.xml
+PretendardVariable.woff2 OFL.txt WebView2-LICENSE.txt WebView2-NOTICE.txt THIRD-PARTY.txt
+notices.py installer.ps1 check-installer.ps1 qa.py package_release.py 사용법.txt .gitattributes""".split()
+def package(name,files):
+    path=out/('Sidewire-1.4.0-'+name+'.zip')
+    with ZipFile(path,'w',ZIP_DEFLATED,compresslevel=9) as z:
+        for member,item in sorted(files.items()):
+            z.write(item,member)
+    with ZipFile(path) as z:
         assert z.testzip() is None
-        assert all(z.read(path.name)==path.read_bytes() for path in paths)
-        print(name, (out/name).stat().st_size,z.namelist())
-    print(sha256((out/name).read_bytes()).hexdigest())
-readme=here/'사용법.txt'
-readme.write_bytes(readme.read_text(encoding='utf-8-sig').replace('\n','\r\n').encode('utf-8-sig'))
-package('Sidewire-1.3.0-Windows.zip',[out/'Sidewire-1.3.0.msi',out/'Sidewire.html',readme,here/'sdk/LICENSE.txt',here/'sdk/NOTICE.txt'])
-package('Sidewire-1.3.0-Source.zip',[here/s for s in ['app.js','page.html','Launcher.cs','Desktop.cs','Radmin.cs','Roster.cs','Icon.cs','Sidewire.manifest','build.mjs','build.ps1','package.json','package-lock.json','qa.py','check_pair.py','roster_ui.py','NativeCheck.cs','check-native.ps1','VpnCheck.cs','RosterCheck.cs','check-vpn.ps1','BUILD.md','package_release.py','사용법.txt','Sidewire.wxs','installer.ps1','Updater.cs','UpdatePublic.xml','SignFeed.cs','UpdateCheck.cs','check-update.ps1','check-installer.ps1','InstallerProbe.cs']])
+        assert all(z.read(member)==item.read_bytes() for member,item in files.items())
+    print(path.name,len(files),sha256(path.read_bytes()).hexdigest())
+
+sources={name:src/name for name in names}
+for pattern in ['src/*.rs','tests/*.js','tests/*.py','tests/feed.json','docs/*.png','icon-*.png']:
+    for item in src.glob(pattern):
+        sources[item.relative_to(src).as_posix()]=item
+package('Source',sources)
+package('Windows',{f.name:f for f in [out/'Sidewire-1.4.0.msi',out/'Sidewire.html',src/'사용법.txt',src/'THIRD-PARTY.txt']})
