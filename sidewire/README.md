@@ -2,7 +2,7 @@
 
 Sidewire 1.4.0 is a two-way file transfer app for Windows 10 and 11 x64. It supports direct WebRTC connections and Radmin VPN. Neither mode requires router port forwarding or a paid Sidewire service.
 
-- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire.msi) · MSI installer for the current user
+- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/e383e9d22bba2e56672309ca7073ff4e14818d50/sidewire/Sidewire.msi) · MSI installer for the current user
 - [Windows ZIP](./Sidewire-Windows.zip) · installer, standalone HTML, Korean guide and licenses
 - [Source](./source/) · [build and test instructions](./source/BUILD.md)
 - [한국어 사용법](./source/사용법.txt) · 설치, 전송, 이어받기와 문제 해결
