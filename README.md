@@ -12,6 +12,7 @@ Windows apps, Android apps, game editing tools, patches, and Android APKS files,
 | [Cadence](./cadence/) | Windows ADOFAI chart practice app, optional game clock plugin and C# source |
 | [Morphy](./morphy/) | Windows file converter with HWP and HWPX support, MSI package and C# source |
 | [YTN Radio](./ytn-radio/) | Android live radio player, Android Auto media service, signed APK and source |
+| [Sunken ARchive](./sunken-archive/) | Windows .sar file manager and CMD utility, installer, portable executables and Rust source |
 
 Large APKS and Windows ZIP files use Git LFS. Run `git lfs pull` after cloning to retrieve them. Extract a Windows ZIP before launching its EXE; keep any included `_internal` directory beside the executable.
 
