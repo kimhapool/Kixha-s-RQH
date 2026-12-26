@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Kixha
 {
-    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.6.0")]
+    [BepInPlugin("dev.kixha.roundscardedit", "Card Editor", "0.6.1")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         static Plugin self;
@@ -106,6 +106,8 @@ namespace Kixha
                 Hook("CardInfo", "Awake", nameof(LocalFont));
                 Hook("ApplyCardStats", "ApplyStats", nameof(Obtained));
                 PatchSignedStats();
+                PatchMatch();
+                PrepareNativeLinks();
                 Hook("Gun", "BulletInit", nameof(ProjectileCreated));
                 Hook("ProjectileHit", "RPCA_DoHit", nameof(ProjectileImpact), true);
                 Hook("RayCastTrail", "Update", nameof(CheckPath), true);
@@ -232,21 +234,19 @@ namespace Kixha
                 return;
             try
             {
-                var scene = Get(Ty("CardChoice"), "instance") as Component;
+                var scene = CardChoice.instance;
                 if (!scene)
                     return;
-                if (scene.GetInstanceID() != sceneId || choice != scene)
-                {
-                    var cards = Get(scene, "cards") as Array;
-                    if (cards == null || cards.Length == 0)
-                        return;
-                    choice = scene;
-                    stock = cards;
-                    sceneId = scene.GetInstanceID();
-                    ReadLibrary();
-                    UpgradeSources(ui.Data, ui.Library);
-                    Install(active, false);
-                }
+                BindScene(scene);
+                if (
+                    liveDeck != scene.cards
+                    || pool
+                        != (
+                            Photon.Pun.PhotonNetwork.PrefabPool as Photon.Pun.DefaultPool
+                        )?.ResourceCache
+                )
+                    RestoreDeck(scene);
+                SyncRoom();
                 if (!menu)
                 {
                     var handler = Get(Ty("MainMenuHandler"), "instance") as Component;
@@ -277,6 +277,8 @@ namespace Kixha
                 ui.Draw();
                 return;
             }
+            if (Time.unscaledTime < ui.RoomUntil)
+                ui.DrawPeerStatus();
             if (!menu || !menu.activeInHierarchy || !choice)
                 return;
             if (ui.Launcher())
@@ -476,7 +478,7 @@ namespace Kixha
             if (!template)
                 throw new InvalidOperationException("PlainCard를 찾을 수 없습니다.");
             var go = Instantiate(template, parent.transform, false);
-            go.name = "__Kixha__" + d.Id;
+            go.name = Prefix + d.Id;
             var info = go.GetComponent(Ty("CardInfo"));
             foreach (
                 string name in new[] { "Gun", "CharacterStatModifiers", "Block", "ApplyCardStats" }
@@ -604,15 +606,23 @@ namespace Kixha
                     if (c.Steps.Count > 0 || c.Code != null)
                         edits.Add(c.Id, c);
                 Put(choice, "cards", all);
+                liveDeck = (CardInfo[])all;
+                ui.Registered = created.Count;
+                if (persist)
+                    ui.Offers = ui.CustomOffers = 0;
+                advertised = peerState = null;
                 var previous = root;
                 root = temp;
                 if (previous)
                     Destroy(previous);
                 gallery.Clear();
                 gallery = art;
+                if (persist || !ReferenceEquals(active, next))
+                {
+                    players.Clear();
+                    targets.Clear();
+                }
                 active = next;
-                players.Clear();
-                targets.Clear();
                 ui.ActiveCode = BitConverter.ToString(bytes, bytes.Length - 32, 6).Replace("-", "");
                 Logger.LogInfo(
                     $"Pack {ui.ActiveCode}: {stock.Length} stock, {newCards.Count} custom, {edits.Count} edits"

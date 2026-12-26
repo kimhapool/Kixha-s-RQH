@@ -119,6 +119,30 @@ namespace Kixha
             Msg("새 카드 추가   ·   " + copy.Title);
         }
 
+        void LinkOriginal(Original origin)
+        {
+            if (Data.Cards.Count >= 100)
+            {
+                Msg("한 팩에 최대 100장입니다.");
+                return;
+            }
+            Checkpoint();
+            var title = Unique(
+                origin.Title.Substring(0, Math.Min(25, origin.Title.Length)) + " 연결"
+            );
+            var linked = origin.LinkedCard(title);
+            Data.Cards.Add(linked);
+            stockEditing = null;
+            stockDraft = null;
+            Page = 1;
+            index = Data.Cards.Count - 1;
+            numberKey = "";
+            ResetBoard();
+            category = 10;
+            reveal = linked.Code.Scripts[0];
+            Msg("원본 연결   ·   " + origin.Title);
+        }
+
         bool StockInspector()
         {
             var o = stockEditing;
@@ -150,9 +174,9 @@ namespace Kixha
                 .ToList();
             T(R(1206, 280, 266, 36), "코드 탐색   " + rows.Count, 16, muted, true);
             summaryScroll = GUI.BeginScrollView(
-                R(1203, 324, 282, 336),
+                R(1203, 324, 282, 272),
                 summaryScroll,
-                R(0, 0, 258, Math.Max(335, rows.Count * 52))
+                R(0, 0, 258, Math.Max(271, rows.Count * 52))
             );
             for (int j = 0; j < rows.Count; j++)
             {
@@ -186,6 +210,11 @@ namespace Kixha
                 }
             }
             GUI.EndScrollView();
+            if (B(R(1204, 618, 274, 54), "원본 연결로 새 카드", paint[10], 17))
+            {
+                LinkOriginal(o);
+                return true;
+            }
             if (B(R(1204, 683, 274, 54), "원본에 적용", orange, 18))
             {
                 ApplyStock(o, d);

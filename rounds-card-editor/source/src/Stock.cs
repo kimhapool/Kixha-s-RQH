@@ -107,6 +107,18 @@ namespace Kixha
         {
             var item = ui.Library.First(o => o.Id == call.StockId);
             var source = SourceCard(item.Id);
+            if (
+                call.Code == 0
+                && nativeLinks
+                && group.Player is Player player
+                && group.Gun
+                && group.Stats
+                && group.Data
+            )
+            {
+                ApplyOriginal(source, player);
+                return;
+            }
             var gun = Part(source, "Gun");
             bool copiedGun = call.Code == 0 && gun && group.Gun;
             if (copiedGun)

@@ -8,7 +8,7 @@ namespace Kixha
 {
     internal sealed partial class Studio
     {
-        static readonly string[] modes = { "전체", "효과만", "수치만" };
+        static readonly string[] modes = { "원본 전체", "원본 효과만", "수치만" };
         Flow previewSource;
         Design previewDesign;
         readonly Dictionary<Node, Node> previewLinks = new Dictionary<Node, Node>();

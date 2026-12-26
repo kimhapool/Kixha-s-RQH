@@ -90,6 +90,38 @@ public static class CardFunctionTests
         Check(f.Names.Last() == "성장 배율 2" && f.Scripts.Last().Code == 7);
         Check(grow.Template.Code.Names.Length == 5 && grow.Template.Code.Scripts.Count == 1);
         Check(pack.Cards[0].Code.Initial().Count() == 3);
+        var linked = grow.LinkedCard("원본 성장");
+        var linkedPack = new Pack
+        {
+            Cards = { linked },
+            Edits =
+            {
+                new Design
+                {
+                    Id = grow.Id,
+                    Title = "GROW",
+                    Source = grow.Id,
+                    Code = grow.Template.Code.Copy(),
+                },
+            },
+        };
+        var restored = Pack.Decode(linkedPack.EditorBytes()).Cards.Single();
+        Check(
+            restored.Source == ""
+                && restored.Values().Count == 0
+                && restored.Code.Initial().Single().StockId == "Grow"
+        );
+        Check(restored.Code.Initial().Single().Code == 0 && restored.Id != grow.Id);
+        Check(Pack.PeerStatus(0, 0, 0) == "waiting" && Pack.PeerStatus(1, 1, 0) == "matched");
+        Check(Pack.PeerStatus(2, 1, 1) == "unknown" && Pack.PeerStatus(2, 0, 1) == "different");
+        var activation = 0;
+        var runner = new Machine(restored.Code) { UseStock = n => activation++ };
+        runner.Fire(0);
+        runner.Fire(0);
+        Check(activation == 1);
+        Console.WriteLine(
+            "PASS: linked original, isolated source, single activation and multiplayer pack status"
+        );
         var bad = next.Copy();
         bad.Cards[0].Code.Initial().First().StockId = "";
         try

@@ -13,6 +13,30 @@ namespace Kixha
         public Action<Pack> Apply;
         public Action Close;
         public bool Dirty;
+        public int Registered,
+            Offers,
+            CustomOffers;
+        public Func<string> Trial;
+        public string RoomWarning;
+        public float RoomUntil;
+
+        public void DrawPeerStatus()
+        {
+            Init();
+            float k = Mathf.Clamp(Screen.height / 900f, .7f, 2.6f);
+            float w = Mathf.Min(508 * k, Screen.width - 24);
+            var area = R((Screen.width - w) / 2, 17 * k, w, 41 * k);
+            Round(area, bg, 10 * k);
+            T(
+                area,
+                RoomWarning,
+                (int)(16 * k),
+                RoomWarning.StartsWith("카드팩 일치") ? mint : gold,
+                true,
+                Mid
+            );
+        }
+
         public string ActiveCode = "";
         public int Page;
         internal int index;
@@ -271,7 +295,7 @@ namespace Kixha
         public void Error(Exception e)
         {
             Msg(e.Message);
-            Debug.LogWarning(e);
+            UnityEngine.Debug.LogWarning(e);
         }
 
         void Ask(string text, Action action)
@@ -547,14 +571,42 @@ namespace Kixha
                     Dirty ? gold : muted,
                     true
                 );
-                T(R(1202, 858, 288, 36), "Powered By Kixha", 14, muted, false, End);
+                if (Page == 0 && Time.realtimeSinceStartup >= until)
+                {
+                    T(
+                        R(345, 856, 452, 40),
+                        "적용 중   ·   커스텀 "
+                            + Registered
+                            + "장"
+                            + (
+                                Offers > 0
+                                    ? "      실제 등장   " + CustomOffers + " / " + Offers
+                                    : ""
+                            ),
+                        15,
+                        Registered == 0 ? muted : mint,
+                        true,
+                        End
+                    );
+                    if (B(R(830, 857, 165, 38), "추첨 확인", soft, 15))
+                        Msg(Trial());
+                }
+                T(R(1202, 858, 288, 36), "Powered By Kixha's R.Q.H", 14, muted, false, End);
                 GUI.enabled = true;
                 if (modal && popup != 0)
                     Modal();
                 if (Time.realtimeSinceStartup < until)
                 {
-                    Round(R(384, 825, 752, 54), gold, 16);
-                    T(R(402, 825, 716, 54), notice, 17, bg, true, Mid);
+                    if (Page == 0)
+                    {
+                        Round(R(361, 857, 798, 38), soft, 10);
+                        T(R(375, 857, 770, 38), notice, 16, gold, true, Mid);
+                    }
+                    else
+                    {
+                        Round(R(384, 825, 752, 54), gold, 16);
+                        T(R(402, 825, 716, 54), notice, 17, bg, true, Mid);
+                    }
                 }
             }
             catch (ExitGUIException)
@@ -781,7 +833,13 @@ namespace Kixha
                 }
             }
             Stroke(R(52, 640, 1416, 175), line, panel, 20);
-            T(R(86, 661, 320, 40), "매치 카드 목록", 19, muted, true);
+            T(
+                R(86, 661, 320, 40),
+                Dirty ? "편집 중인 카드 목록" : "매치 카드 목록",
+                19,
+                muted,
+                true
+            );
             T(R(86, 698, 340, 86), (Library.Count + Data.Cards.Count) + "장", 41, white, true);
             for (int j = 0; j < 3; j++)
             {
@@ -875,7 +933,7 @@ namespace Kixha
             }
             var o = entries[index];
             var edit = Data.Edits.Find(c => c.Id == o.Id);
-            T(R(442, 121, 443, 64), o.Title, 28, white, true);
+            T(R(442, 121, 334, 64), o.Title, Size(o.Title, 28) > 330 ? 19 : 28, white, true);
             B(R(929, 131, 139, 47), "수치 수정", orange);
             if (B(R(1077, 131, 139, 47), "코드 수정", soft))
             {
@@ -923,6 +981,11 @@ namespace Kixha
                     tab = i;
                     right.y = 0;
                 }
+            if (B(R(784, 131, 136, 47), "원본 연결", paint[10], 16))
+            {
+                LinkOriginal(o);
+                return;
+            }
             if (B(R(1245, 200, 218, 41), "새 카드로 복제", mint, 16))
             {
                 CloneStock(o, edit);

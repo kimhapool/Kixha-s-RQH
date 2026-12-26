@@ -363,6 +363,15 @@ namespace Kixha
             };
         }
 
+        // Source stays empty. The stock reference is the sole owner of effects and values.
+        public Design LinkedCard(string title) =>
+            new Design
+            {
+                Title = title,
+                Rarity = Rarity,
+                Code = new Flow { Scripts = { Node.Make(Op.Hat).At(44, 48).With(Node.Card(Id)) } },
+            };
+
         // Expand the built-in script into an independent workspace. Native component
         // indices belong to their own template, so keep those in an effect-only call.
         public Node ExpandCall(Flow flow, Node call, int mode)
@@ -712,6 +721,12 @@ namespace Kixha
         static readonly Encoding Utf = new UTF8Encoding(false, true);
 
         // A legacy pack must keep the same displayed code when a card is only viewed.
+        internal static string PeerStatus(int others, int same, int missing) =>
+            others == 0 ? "waiting"
+            : same == others ? "matched"
+            : same + missing == others ? "unknown"
+            : "different";
+
         public byte[] EditorBytes()
         {
             if (Cards.All(c => c.Code != null))
