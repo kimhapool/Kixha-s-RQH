@@ -2,7 +2,7 @@ from pathlib import Path
 import json,subprocess
 root=Path(__file__).resolve().parent
 meta=json.loads(subprocess.check_output(['cargo','metadata','--locked','--filter-platform','x86_64-pc-windows-msvc','--format-version','1'],cwd=root))
-parts=['Sidewire 1.4.0 | Third-party notices\n']
+parts=['Sidewire 1.4.1 | Third-party notices\n']
 licenses={}
 for p in sorted(meta['packages'],key=lambda s:s['name']):
  if not p['source']: continue

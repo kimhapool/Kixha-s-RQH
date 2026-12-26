@@ -34,7 +34,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.4.0',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.4.1',vpn?'Radmin VPN · UDP 43867 / TCP 43867 · TLS':'WebRTC / DTLS · 직접 연결만 허용 (TURN 없음)','디스크 저장 API  '+(window.showSaveFilePicker?'지원':'미지원, 다운로드 128 MiB 이하'),lastStats,...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();

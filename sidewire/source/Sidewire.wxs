@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="$(var.App)" Manufacturer="Kixha" Version="$(var.Version)" Scope="perUser" UpgradeCode="$(var.UpgradeCode)" InstallerVersion="500" Language="1042" Codepage="949">
     <MajorUpgrade DowngradeErrorMessage="더 최신 버전이 설치되어 있습니다." Schedule="afterInstallInitialize" />
-    <Launch Condition="Installed OR VersionNT64" Message="Sidewire 1.4.0 requires 64-bit Windows." />
+    <Launch Condition="Installed OR VersionNT64" Message="Sidewire 1.4.1 requires 64-bit Windows." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="SidewireIcon" SourceFile="sidewire.ico" />
     <Property Id="ARPPRODUCTICON" Value="SidewireIcon" />

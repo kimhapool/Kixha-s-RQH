@@ -1,4 +1,4 @@
-Sidewire 1.4.0 | Third-party notices
+Sidewire 1.4.1 | Third-party notices
 
 adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2
 anyhow 1.0.105 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow

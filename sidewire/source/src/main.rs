@@ -357,7 +357,7 @@ fn app() -> Result<()> {
                             loaded = true;
                             reply(&web, &prefs.info(true));
                             if tray && std::env::args().any(|s| s == "--updated") {
-                                desktop::notice(hwnd, "info", "Sidewire 1.4.0 업데이트 완료")
+                                desktop::notice(hwnd, "info", "Sidewire 1.4.1 업데이트 완료")
                             }
                         }
                         "chunks" => {

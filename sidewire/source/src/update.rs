@@ -130,8 +130,8 @@ mod tests {
     #[test]
     fn signed_feed() -> Result<()> {
         let mut feed = include_bytes!("../tests/feed.json").to_vec();
-        assert_eq!(parse(&feed)?.0, "1.3.0");
-        let idx = feed.windows(5).position(|s| s == b"1.3.0").unwrap();
+        assert_eq!(parse(&feed)?.0, "1.4.0");
+        let idx = feed.windows(5).position(|s| s == b"1.4.0").unwrap();
         feed[idx] = b'9';
         assert!(parse(&feed).is_err());
         Ok(())

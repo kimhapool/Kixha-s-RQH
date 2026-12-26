@@ -8,7 +8,7 @@ $cc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $cc /nologo /target:winexe /out:OldProbe.exe InstallerProbe.cs
 & $cc /nologo /target:winexe /define:NEXT /out:NewProbe.exe InstallerProbe.cs
 & .\installer.ps1 -Fixture -FixtureExe OldProbe.exe
-& .\installer.ps1 -Fixture -FixtureExe NewProbe.exe -FixtureVersion 1.4.0
+& .\installer.ps1 -Fixture -FixtureExe NewProbe.exe -FixtureVersion 1.4.1
 function Invoke-TestMsi($ver,$operation,$log,$extra=''){
     $file=Join-Path $PSScriptRoot "Fixture-$ver.msi"
     $arguments='/{0} "{1}" /qn /norestart {2} /L*v "{3}\{4}.log"' -f $operation,$file,$extra,$PSScriptRoot,$log
@@ -18,11 +18,11 @@ function Invoke-TestMsi($ver,$operation,$log,$extra=''){
 }
 $installed=$null
 try{
-    Invoke-TestMsi '1.3.0' 'i' 'qa-old'
-    $installed='1.3.0'
-    if(!(Test-Path $link) -or (Get-FileHash "$dir\Sidewire.exe").Hash -ne (Get-FileHash OldProbe.exe).Hash){throw 'old file/shortcut mismatch'}
-    Invoke-TestMsi '1.4.0' 'i' 'qa-new' 'SIDEWIRERESTART=2'
+    Invoke-TestMsi '1.4.0' 'i' 'qa-old'
     $installed='1.4.0'
+    if(!(Test-Path $link) -or (Get-FileHash "$dir\Sidewire.exe").Hash -ne (Get-FileHash OldProbe.exe).Hash){throw 'old file/shortcut mismatch'}
+    Invoke-TestMsi '1.4.1' 'i' 'qa-new' 'SIDEWIRERESTART=2'
+    $installed='1.4.1'
     if(!(Test-Path $link) -or (Get-FileHash "$dir\Sidewire.exe").Hash -ne (Get-FileHash NewProbe.exe).Hash){throw 'upgrade file/shortcut mismatch'}
     for($i=0;$i -lt 30 -and !(Test-Path $flag);$i++){Start-Sleep -Milliseconds 100}
     if((Get-Content $flag -Raw) -ne '--updated --background'){throw 'restart failed'}

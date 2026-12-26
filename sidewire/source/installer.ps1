@@ -1,4 +1,4 @@
-﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.3.0',[string]$FixtureExe)
+﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.4.0',[string]$FixtureExe)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROLL_FORWARD='Major'

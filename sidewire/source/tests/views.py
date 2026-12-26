@@ -17,7 +17,7 @@ with sync_playwright() as sync:
     p.screenshot(path=str(out/(name+'.png')))
  shot('home')
  p.click('#settingsBtn')
- assert p.locator('.credits').inner_text().endswith('기여 : kophenthyst, jini0407')
+ assert p.locator('.credits').inner_text().endswith('기여 : kophelthyst, jini0407')
  shot('settings')
  p.click('#settingsClose')
  p.click('#tabVpn')

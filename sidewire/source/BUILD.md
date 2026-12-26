@@ -1,4 +1,4 @@
-# Sidewire 1.4.0 빌드
+# Sidewire 1.4.1 빌드
 
 Windows 10 또는 11 x64에서 Rust stable MSVC, Visual Studio C++ Build Tools와 Windows SDK, Node.js 22 이상, PowerShell 7을 준비합니다. MSI 빌드는 .NET SDK와 WiX 5.0.2를 사용합니다. 실행 환경에는 WebView2 Runtime이 필요합니다.
 
@@ -8,7 +8,7 @@ Windows 10 또는 11 x64에서 Rust stable MSVC, Visual Studio C++ Build Tools�
 ./build.ps1 -Msi
 ```
 
-`../outputs` 안에 `Sidewire.exe`, `Sidewire.html`, `Sidewire-1.4.0.msi`가 생성됩니다. 사용자별 설치이며 기존 UpgradeCode를 유지합니다. 설치 서비스를 실행하는 별도 서버는 없습니다.
+`../outputs` 안에 `Sidewire.exe`, `Sidewire.html`, `Sidewire-1.4.1.msi`가 생성됩니다. 사용자별 설치이며 기존 UpgradeCode를 유지합니다. 설치 서비스를 실행하는 별도 서버는 없습니다.
 
 ## 코드 구성
 
