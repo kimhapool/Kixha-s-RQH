@@ -2,8 +2,8 @@
 
 Sidewire 1.5.0 is a two-way file transfer app for Windows 10 and 11 x64. It runs exclusively over Radmin VPN. Join the same Radmin network on both PCs. No router port forwarding or paid Sidewire service is required.
 
-- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/5d2e1ccfc435b7267ce24b43fc51a54db3e8f97f/sidewire/Sidewire.msi) · MSI installer for the current user
-- [Portable EXE](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/sidewire/Sidewire.exe) · run from a writable folder
+- [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/77e6bc6f9be2662871ce300ec7cd6c1fd851010b/sidewire/Sidewire.msi) · MSI installer for the current user
+- [Portable EXE](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/77e6bc6f9be2662871ce300ec7cd6c1fd851010b/sidewire/Sidewire.exe) · run from a writable folder
 - [Windows ZIP](./Sidewire-Windows.zip) · installer, portable EXE, Korean guide and licenses
 - [Source](./source/) · [build and test instructions](./source/BUILD.md)
 - [한국어 사용법](./source/사용법.txt) · 설치, 전송, 이어받기와 문제 해결
