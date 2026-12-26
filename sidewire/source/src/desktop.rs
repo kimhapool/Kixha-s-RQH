@@ -75,7 +75,7 @@ fn add(hwnd: HWND) -> Result<()> {
             )?
             .0,
         );
-        put(&mut info.szTip, "Sidewire · P2P 파일 전송");
+        put(&mut info.szTip, "Sidewire · Radmin VPN");
         ensure!(Shell_NotifyIconW(NIM_ADD, &info).as_bool(), "알림 영역");
         Ok(())
     }
@@ -131,7 +131,7 @@ fn popup(hwnd: HWND) -> Result<i32> {
             (1, "Sidewire 열기"),
             (2, "받은 파일 열기"),
             (3, "설정"),
-            (4, "업데이트 확인 · 1.4.1"),
+            (4, "업데이트 확인 · 1.5.0"),
             (5, "종료"),
         ] {
             if id == 5 {
@@ -240,7 +240,6 @@ impl Prefs {
                 }
                 flag(&self.root.join("auto.enabled"), v)?
             }
-            "vpn" => flag(&self.root.join("radmin.enabled"), v)?,
             "updates" => flag(&self.root.join("updates.disabled"), !v)?,
             "startup" => {
                 if v {
@@ -277,7 +276,7 @@ impl Prefs {
     pub fn info(&self, initial: bool) -> String {
         format!(
             "prefs\t\t{}",
-            json!({"initial":initial,"lastVpn":self.has("radmin.enabled"),"automatic":self.has("auto.enabled"),"updates":!self.has("updates.disabled"),"installed":update::installed(),"autostart":self.shortcut.exists(),"folder":self.folder,"error":self.error})
+            json!({"initial":initial,"automatic":self.has("auto.enabled"),"updates":!self.has("updates.disabled"),"installed":update::installed(),"autostart":self.shortcut.exists(),"folder":self.folder,"error":self.error})
         )
     }
 }

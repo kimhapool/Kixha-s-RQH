@@ -163,6 +163,7 @@ pub fn operate(
         let f = state.as_mut().context("no file")?;
         ensure!(f.key == key, "key");
         match cmd {
+            #[cfg(test)]
             "chunk" => {
                 ensure!(body.len() <= 1024 * 1024, "chunk");
                 f.append(body)?;

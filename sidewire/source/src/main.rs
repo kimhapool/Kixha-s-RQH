@@ -3,11 +3,10 @@ mod channel;
 mod desktop;
 mod disk;
 mod roster;
-mod shared;
 mod source;
 mod update;
 mod vpn;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -22,7 +21,7 @@ use tao::{
 };
 use tokio::sync::mpsc;
 use vpn::Command;
-use windows::Win32::{Foundation::HWND, System::Com::*, UI::WindowsAndMessaging::*};
+use windows::Win32::{Foundation::HWND, System::Ole::OleInitialize, UI::WindowsAndMessaging::*};
 use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows, http::Response};
 type Proxy = tao::event_loop::EventLoopProxy<Event>;
 type Port = Arc<Mutex<Option<mpsc::Sender<Command>>>>;
@@ -30,9 +29,11 @@ type Port = Arc<Mutex<Option<mpsc::Sender<Command>>>>;
 enum Event {
     Menu(i32),
     Ipc(String),
+    DropFiles(Vec<PathBuf>),
     Message(String),
     Check(bool),
     Update(Result<Option<update::Package>>),
+    Installer(Result<()>),
 }
 fn random() -> [u8; 16] {
     use ring::rand::{SecureRandom, SystemRandom};
@@ -46,6 +47,21 @@ fn nonce() -> String {
 const BROWSER_ARGS: &str = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=msEdgeSidebarV2";
 const EXIT_CONFIRMATION: &str = "if(!window.sidewirePending?.()||confirm('진행 중인 전송을 취소하고 종료할까요?'))window.ipc.postMessage('quit')";
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--apply-update")
+    {
+        if let Err(e) = update::worker() {
+            if let Some(root) = directories::BaseDirs::new() {
+                let _ = std::fs::write(
+                    root.data_local_dir()
+                        .join("Sidewire/Updates/last-error.txt"),
+                    format!("{e:#}"),
+                );
+            }
+        }
+        return;
+    }
     if let Err(e) = app() {
         #[cfg(feature = "qa")]
         if let Some(p) = qa_dir() {
@@ -97,12 +113,22 @@ async fn request(
     folder: PathBuf,
     port: Port,
     source: source::Reader,
+    dropped: Arc<Mutex<Option<(String, PathBuf)>>>,
 ) -> Result<String> {
     let (op, key) = path
         .trim_start_matches('/')
         .split_once('/')
         .ok_or_else(|| anyhow::anyhow!("operation"))?;
     ensure!(body.len() <= 1024 * 1024, "size");
+    if op == "dropped" {
+        let id = key.to_owned();
+        let (_, file) = dropped
+            .lock()
+            .unwrap()
+            .take_if(|(token, _)| token == key)
+            .context("expired drop")?;
+        return tokio::task::spawn_blocking(move || source::open(source, id, file)).await?;
+    }
     if op == "choose" {
         let id = key.to_owned();
         return tokio::task::spawn_blocking(move || source::choose(source, id)).await?;
@@ -121,33 +147,32 @@ async fn request(
             .ok_or_else(|| anyhow::anyhow!("position"))?;
         let skip = meta["skip"].as_u64().unwrap_or(0);
         let id = key.to_owned();
-        let (bytes, digest) = tokio::task::spawn_blocking(move || {
-            source::block(&source, &id, pos, if pos < skip { skip } else { u64::MAX })
+        let end = meta["end"].as_u64().context("end")?;
+        ensure!(
+            end >= pos && end - pos <= 8 * 1024 * 1024 && (pos >= skip || end <= skip),
+            "range"
+        );
+        let tx = port.lock().unwrap().clone().context("offline")?;
+        let sid = sid.to_owned();
+        return tokio::task::spawn_blocking(move || {
+            let mut cursor = pos;
+            loop {
+                let (bytes, digest) = source::block(&source, &id, cursor, end)?;
+                ensure!(!bytes.is_empty() || end == cursor, "short file");
+                let send = cursor >= skip && !bytes.is_empty();
+                cursor += bytes.len() as u64;
+                if send {
+                    tx.blocking_send(Command::Data(sid.clone(), bytes))
+                        .map_err(|_| anyhow::anyhow!("offline"))?;
+                }
+                if cursor == end {
+                    return Ok(digest);
+                }
+            }
         })
-        .await??;
-        if pos >= skip && !bytes.is_empty() {
-            let tx = port
-                .lock()
-                .unwrap()
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("offline"))?;
-            tx.send(Command::Data(sid.into(), bytes))
-                .await
-                .map_err(|_| anyhow::anyhow!("offline"))?;
-        }
-        return Ok(digest);
+        .await?;
     }
-    if op == "send" {
-        let tx = port
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("offline"))?;
-        tx.send(Command::Data(key.into(), body))
-            .await
-            .map_err(|_| anyhow::anyhow!("offline"))?;
-        Ok(String::new())
-    } else {
+    {
         let (op, key) = (op.to_owned(), key.to_owned());
         tokio::task::spawn_blocking(move || disk::operate(&store, &folder, &op, &key, &body))
             .await?
@@ -155,9 +180,9 @@ async fn request(
 }
 fn app() -> Result<()> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        OleInitialize(None)?;
         let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
-            windows::core::w!("Kixha.Sidewire.P2P"),
+            windows::core::w!("Kixha.Sidewire"),
         );
     }
     let event_loop = EventLoopBuilder::<Event>::with_user_event().build();
@@ -185,77 +210,95 @@ fn app() -> Result<()> {
     let ipc = proxy.clone();
     let rt = runtime.handle().clone();
     let reader = source::Reader::default();
+    let dropped = Arc::new(Mutex::new(None));
+    let pending_drop = dropped.clone();
+    let drag = proxy.clone();
     let store = disk::Storage::default();
     let disk = store.clone();
     let folder = prefs.folder.clone();
     let port = Port::default();
     let handle = port.clone();
-    let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_https_scheme(true)
-        .with_devtools(false)
-        .with_browser_accelerator_keys(false)
-        .with_additional_browser_args(BROWSER_ARGS)
-        .with_navigation_handler(|url| {
-            matches!(
-                url.as_str(),
-                "https://sw.localhost/" | "sw://localhost/" | "about:blank"
-            )
-        })
-        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .with_download_started_handler(|_, _| false)
-        .with_ipc_handler(move |r| {
-            if r.body().len() < 16384 {
-                let _ = ipc.send_event(Event::Ipc(r.into_body()));
-            }
-        })
-        .with_asynchronous_custom_protocol("sw".into(), move |_, req, res| {
-            let path = req.uri().path().to_owned();
-            let response = Response::builder()
-                .header("Cache-Control", "no-store")
-                .header("X-Content-Type-Options", "nosniff");
-            if req.method() == "GET" && path == "/" {
-                res.respond(
-                    response
-                        .header("Content-Type", "text/html; charset=utf-8")
-                        .body(&include_bytes!("../../outputs/Sidewire.html")[..])
-                        .unwrap(),
-                );
-                return;
-            }
-            if req.method() != "POST"
-                || req
-                    .headers()
-                    .get("X-Sidewire")
-                    .and_then(|s| s.to_str().ok())
-                    != Some("1")
-            {
-                res.respond(response.status(403).body(Vec::<u8>::new()).unwrap());
-                return;
-            }
-            let source = reader.clone();
-            let storage = disk.clone();
-            let dest = folder.clone();
-            let tx = handle.clone();
-            rt.spawn(async move {
-                let (code, text) =
-                    match request(path, req.into_body(), storage, dest, tx, source).await {
-                        Ok(v) => (200, v),
-                        Err(e) => (400, e.to_string()),
-                    };
-                res.respond(
-                    response
-                        .status(code)
-                        .header("Content-Type", "text/plain; charset=utf-8")
-                        .body(text.into_bytes())
-                        .unwrap(),
-                );
+    let builder =
+        WebViewBuilder::new_with_web_context(&mut context)
+            .with_https_scheme(true)
+            .with_devtools(false)
+            .with_browser_accelerator_keys(false)
+            .with_additional_browser_args(BROWSER_ARGS)
+            .with_navigation_handler(|url| {
+                matches!(
+                    url.as_str(),
+                    "https://sw.localhost/" | "sw://localhost/" | "about:blank"
+                )
+            })
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_download_started_handler(|_, _| false)
+            .with_drag_drop_handler(move |e| {
+                use wry::DragDropEvent::*;
+                let event = match e {
+                    Enter { .. } => Event::Message("drag\tenter".into()),
+                    Drop { paths, .. } => Event::DropFiles(paths),
+                    Leave => Event::Message("drag\tleave".into()),
+                    _ => return true,
+                };
+                let _ = drag.send_event(event);
+                true
+            })
+            .with_ipc_handler(move |r| {
+                if r.body().len() < 16384 {
+                    let _ = ipc.send_event(Event::Ipc(r.into_body()));
+                }
+            })
+            .with_asynchronous_custom_protocol("sw".into(), move |_, req, res| {
+                let path = req.uri().path().to_owned();
+                let response = Response::builder()
+                    .header("Cache-Control", "no-store")
+                    .header("X-Content-Type-Options", "nosniff");
+                if req.method() == "GET" && path == "/" {
+                    res.respond(
+                        response
+                            .header("Content-Type", "text/html; charset=utf-8")
+                            .body(&include_bytes!("../../outputs/embedded-ui.html")[..])
+                            .unwrap(),
+                    );
+                    return;
+                }
+                if req.method() != "POST"
+                    || req
+                        .headers()
+                        .get("X-Sidewire")
+                        .and_then(|s| s.to_str().ok())
+                        != Some("1")
+                {
+                    res.respond(response.status(403).body(Vec::<u8>::new()).unwrap());
+                    return;
+                }
+                let source = reader.clone();
+                let drop_slot = pending_drop.clone();
+                let storage = disk.clone();
+                let dest = folder.clone();
+                let tx = handle.clone();
+                rt.spawn(async move {
+                    let (code, text) =
+                        match request(path, req.into_body(), storage, dest, tx, source, drop_slot)
+                            .await
+                        {
+                            Ok(v) => (200, v),
+                            Err(e) => (400, e.to_string()),
+                        };
+                    res.respond(
+                        response
+                            .status(code)
+                            .header("Content-Type", "text/plain; charset=utf-8")
+                            .body(text.into_bytes())
+                            .unwrap(),
+                    );
+                });
             });
-        });
     #[cfg(feature = "qa")]
     let builder = if qa {
         builder.with_initialization_script(&format!(
-            "window.testRTC={};window.role='{}';\n{}",
-            std::env::var_os("SIDEWIRE_QA_RTC").is_some(),
+            "window.testRate={};window.role='{}';\n{}",
+            std::env::var_os("SIDEWIRE_QA_RATE").is_some(),
             if std::env::var("SIDEWIRE_QA_ROLE").unwrap_or_default() == "a" {
                 "a"
             } else {
@@ -271,12 +314,15 @@ fn app() -> Result<()> {
         window.set_visible(true)
     }
     let mut hidden = background && (tray || qa);
-    let mut shared = None;
     let mut hint = false;
     let mut running = None::<tokio::task::JoinHandle<()>>;
     let mut updating = false;
     let mut pending: Option<update::Package> = None;
-    let mut next = Instant::now() + Duration::from_secs(12);
+    let failed = std::env::args_os().any(|s| s == "--update-failed");
+    let mut next = Instant::now() + Duration::from_secs(if failed { 900 } else { 12 });
+    if !qa {
+        update::cleanup();
+    }
     let mut manual = false;
     let mut quit = false;
     let mut loaded = false;
@@ -345,6 +391,16 @@ fn app() -> Result<()> {
                     }
                     _ => {}
                 },
+                Event::DropFiles(mut paths) => {
+                    // Only Windows supplies the file path. JS gets a single-use handle.
+                    if paths.len() == 1 {
+                        let key = nonce();
+                        *dropped.lock().unwrap() = Some((key.clone(), paths.pop().unwrap()));
+                        reply(&web, &format!("drag\t{key}"));
+                    } else {
+                        reply(&web, "drag\tinvalid")
+                    }
+                }
                 Event::Message(s) => reply(&web, &s),
                 Event::Ipc(s) => {
                     let mut parts = s.splitn(3, '\t');
@@ -353,30 +409,16 @@ fn app() -> Result<()> {
                     let v = parts.next().unwrap_or("");
                     match cmd {
                         "ready" => {
-                            shared = shared::setup(&web).ok();
                             loaded = true;
                             reply(&web, &prefs.info(true));
-                            if tray && std::env::args().any(|s| s == "--updated") {
-                                desktop::notice(hwnd, "info", "Sidewire 1.4.1 업데이트 완료")
-                            }
-                        }
-                        "chunks" => {
-                            let n = v.parse().unwrap_or(0);
-                            if let Some(data) =
-                                shared.as_ref().and_then(|b| shared::read(b, n).ok())
-                            {
-                                let output = proxy.clone();
-                                let dst = store.clone();
-                                let dest = prefs.folder.clone();
-                                let key = id.to_owned();
-                                runtime.spawn_blocking(move || {
-                                    let ok =
-                                        disk::operate(&dst, &dest, "chunk", &key, &data).is_ok();
-                                    let _ = output
-                                        .send_event(Event::Message(format!("write\t{key}\t{ok}")));
-                                });
-                            } else {
-                                reply(&web, &format!("write\t{id}\tfalse"))
+                            if failed {
+                                let msg = "설치 실패 · 15분 후 재시도합니다. Updates 폴더의 로그를 확인하세요.";
+                                inform(msg);
+                                if tray {
+                                    desktop::notice(hwnd, "info", msg)
+                                }
+                            } else if tray && std::env::args().any(|s| s == "--updated") {
+                                desktop::notice(hwnd, "info", "Sidewire 1.5.0 업데이트 완료")
                             }
                         }
                         "pref" => {
@@ -404,19 +446,19 @@ fn app() -> Result<()> {
                                     .take()
                                     .filter(|_| manual || !prefs.has("updates.disabled"))
                                 {
-                                    if update::install(&pkg, &prefs.root, hidden).is_ok() {
-                                        quit = true
-                                    } else {
-                                        inform("설치 실패 · 잠시 후 다시 확인합니다.");
-                                        next = Instant::now() + Duration::from_secs(900)
-                                    }
-                                }
-                                if !quit {
+                                    updating = true;
+                                    let p = proxy.clone();
+                                    reply(&web, "update\t업데이트 설치 중…");
+                                    runtime.spawn_blocking(move || {
+                                        let _ = p.send_event(Event::Installer(update::install(
+                                            &pkg, hidden,
+                                        )));
+                                    });
+                                } else {
                                     let _ = web.evaluate_script("window.sidewireReleaseUpdate()");
                                 }
                             } else {
-                                inform("연결과 전송이 끝나면 업데이트합니다.");
-                                manual = false;
+                                reply(&web, "update\t연결과 전송이 끝나면 업데이트합니다.");
                                 next = Instant::now() + Duration::from_secs(15)
                             }
                         }
@@ -456,20 +498,8 @@ fn app() -> Result<()> {
                             }
                         }
                         #[cfg(feature = "qa")]
-                        "exchange" if qa => {
-                            let parent = prefs.root.parent().unwrap();
-                            let host = prefs.root.ends_with("a");
-                            let own = parent.join(if host { "offer" } else { "answer" });
-                            let remote = parent.join(if host { "answer" } else { "offer" });
-                            if !v.is_empty() {
-                                let _ = std::fs::write(own, v);
-                            }
-                            if let Ok(code) = std::fs::read_to_string(remote) {
-                                let _ = web.evaluate_script(&format!(
-                                    "window.remote={}",
-                                    serde_json::to_string(&code).unwrap()
-                                ));
-                            }
+                        "test-drop" if qa => {
+                            dispatch(Event::DropFiles(vec![prefs.root.join("b.bin")]))
                         }
                         #[cfg(feature = "qa")]
                         "qa" if qa => {
@@ -496,8 +526,8 @@ fn app() -> Result<()> {
                     }
                 }
                 Event::Check(now) => {
+                    manual = manual || now;
                     if !updating {
-                        manual = manual || now;
                         if pending.is_some() {
                             next = Instant::now() + Duration::from_secs(60);
                             let _=web.evaluate_script("window.ipc.postMessage('install\\t'+(window.sidewirePrepareUpdate()?'yes':'wait'))");
@@ -511,25 +541,40 @@ fn app() -> Result<()> {
                         }
                     }
                 }
+                Event::Installer(result) => {
+                    if let Err(e) = result {
+                        updating = false;
+                        let _ = std::fs::write(
+                            prefs.root.join("Updates/last-error.txt"),
+                            format!("{e:#}"),
+                        );
+                        let _ = web.evaluate_script("window.sidewireReleaseUpdate()");
+                        inform("설치 실패 · 파일과 폴더 쓰기 권한을 확인하세요.");
+                        manual = false;
+                        next = Instant::now() + Duration::from_secs(900)
+                    } else {
+                        quit = true
+                    }
+                }
                 Event::Update(result) => {
                     updating = false;
                     next = Instant::now() + Duration::from_secs(14400);
                     match result {
-                        Ok(Some(pkg))
-                            if update::installed()
-                                && (manual || !prefs.has("updates.disabled")) =>
-                        {
+                        Ok(Some(pkg)) if manual || !prefs.has("updates.disabled") => {
                             inform(&format!("{} 설치 준비 완료", pkg.ver));
                             pending = Some(pkg);
                             dispatch(Event::Check(false))
                         }
-                        Ok(Some(_)) => {
-                            inform("새 버전이 있습니다. 설치형 앱에서 자동 업데이트됩니다.")
-                        }
+                        Ok(Some(_)) => inform("자동 업데이트가 꺼져 있습니다."),
                         Ok(None) => inform("최신 버전입니다."),
-                        Err(_) => {
+                        Err(e) => {
                             next = Instant::now() + Duration::from_secs(900);
-                            inform("확인 실패 · 인터넷 연결을 확인하세요.")
+                            let dir = prefs.root.join("Updates");
+                            if disk::ensure_folder(&dir).is_ok() {
+                                let _ =
+                                    std::fs::write(dir.join("last-error.txt"), format!("{e:#}"));
+                            }
+                            inform("업데이트 확인 실패 · 15분 뒤 다시 시도합니다.")
                         }
                     }
                     if pending.is_none() {
@@ -553,7 +598,6 @@ fn app() -> Result<()> {
         } else if loaded
             && !qa
             && !updating
-            && update::installed()
             && (!prefs.has("updates.disabled") || pending.is_some())
         {
             if Instant::now() >= next {

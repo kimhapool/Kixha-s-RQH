@@ -1,4 +1,4 @@
-﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.4.0',[string]$FixtureExe)
+﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.4.1',[string]$FixtureExe)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROLL_FORWARD='Major'
@@ -33,6 +33,8 @@ if($PublishFeed){
     if($LASTEXITCODE){throw 'Signer compile failed'}
     & .\SignFeed.exe $version $out update.json
     if($LASTEXITCODE){throw 'Signing failed'}
+    & .\SignFeed.exe $version $exe portable.json portable
+    if($LASTEXITCODE){throw 'Portable signing failed'}
 }
 Get-FileHash $out | Format-List Hash,Path
 

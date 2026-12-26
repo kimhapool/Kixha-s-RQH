@@ -2663,7 +2663,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sidewire"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2680,7 +2680,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "ureq",
- "webview2-com",
  "windows",
  "winresource",
  "wry",

@@ -22,7 +22,8 @@ class SignFeed {
             byte[] bytes=File.ReadAllBytes(args[1]);
             string sha256;
             using(var h=SHA256.Create())sha256=BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","");
-            var message=Encoding.ASCII.GetBytes("Sidewire-MSI-v1\n"+version+"\n"+sha256);
+            var kind=args.Length==4 && args[3]=="portable"?"Portable":"MSI";
+            var message=Encoding.ASCII.GetBytes("Sidewire-"+kind+"-v1\n"+version+"\n"+sha256);
             var signature=Convert.ToBase64String(rsa.SignData(message,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
             File.WriteAllText(args[2],new JavaScriptSerializer().Serialize(new{version,sha256,signature})+"\n");
         }

@@ -36,7 +36,7 @@ aside{width:76px;display:flex;flex-direction:column;align-items:center;gap:10px;
 article{flex:1;min-width:0;padding:20px clamp(20px,3.4vw,44px) 26px;display:flex;flex-direction:column}
 header,.row,.actions,.footline,.title,.tools,.entry,.peer,.vpnTools,.option,label,.metrics,#stats,.measures,.axis{display:flex;align-items:center;gap:12px}
 header{min-height:43px;gap:20px}
-header>b{font-size:24px;letter-spacing:-.05em;font-weight:730}
+header>b{font-size:24px;letter-spacing:-.04em;font-weight:730}
 .chip{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--m);font-weight:550;white-space:nowrap}
 .chip:before{content:'';width:7px;height:7px;background:currentColor;border-radius:100%}
 .chip.live,.live,#autoFlag{color:var(--a)}
@@ -44,36 +44,25 @@ header>b{font-size:24px;letter-spacing:-.05em;font-weight:730}
 .wait,.warn{color:#ffce7e}
 #mode{font-weight:530}
 .body{flex:1;display:flex;flex-direction:column;min-width:0}
-.tabs{margin:20px auto 0;display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:#020d0c65;position:relative}
-.tabs button{z-index:1;position:relative;min-height:34px;font-size:14px;padding:7px 16px;border-radius:8px;background:none;border:0;color:var(--m);width:126px}
-.tabs button[aria-pressed=true]{color:var(--a)}
-.tabs:before{content:'';position:absolute;inset:4px auto 4px 4px;width:126px;background:#90ffcc13;box-shadow:inset 0 0 0 1px #adffdf1a;border-radius:8px;transition:transform .25s cubic-bezier(.16,1,.3,1)}
-.tabs:has(#tabVpn[aria-pressed=true]):before{transform:translateX(130px)}
 .view{animation:arrive .25s ease-out}
-#start{margin:auto 0;padding-bottom:clamp(30px,6vh,65px);text-align:center}
-.wave{height:clamp(155px,30vh,260px);position:relative;margin:0 -3%;background:radial-gradient(ellipse at 50% 52%,#24dc8c1e,transparent 62%)}
 canvas{width:100%;height:100%;display:block}
-#start h1{font-size:clamp(24px,3vw,32px);margin:1px 0 23px;letter-spacing:-.045em}
 .actions{justify-content:center;gap:14px}
 .actions button{min-width:174px;min-height:49px}
-#pair,#vpn{margin:auto;width:min(100%,660px);padding:30px 0}
-#vpn{margin:0 auto}
+#vpn{width:min(100%,740px);margin:0 auto;padding:clamp(20px,5vh,46px) 0 24px}
 .title,.measures,.axis{justify-content:space-between}
-.field{margin-top:20px}
 label{font-weight:560;margin:0 0 8px}
 textarea,input,select{background:#04141188}
 select{max-width:60%}
 option{background:#0c221b}
-textarea{display:block;resize:vertical;width:100%;margin-bottom:15px;word-break:break-all;font:13px/1.5 Consolas,monospace;color:#b4d4c9}
 textarea:focus,input:focus{border-color:#8bffbe80}
-#hint,#restore,.vpnTools,#vpnSummary,#vpnAsk{margin-top:14px}
+#restore,.vpnTools,#vpnSummary,#vpnAsk{margin-top:14px}
 #selfLine{margin:6px 0 16px}
 #vpnIp{min-width:0;flex:1}
 #vpnEmpty,#past:empty{padding:48px 0;text-align:center}
 #vpnRequest{margin:24px 0;text-align:center}
 #vpnWho{font-size:20px;font-weight:650}
 #vpnAsk{margin-bottom:22px}
-#roster{max-height:42vh;overflow:auto;margin:8px 0}
+#roster{max-height:max(165px,calc(100vh - 345px));overflow:auto;margin:8px 0}
 .peer,.entry{padding:14px 0;border-top:1px solid var(--line);animation:arrive .18s ease-out}
 .peerName,bdi,.name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:580;display:block}
 .mark,.symbol,.entry>.i{display:grid;place-items:center;padding:10px;background:#66e6be0f;border:1px solid #7effce2e;border-radius:10px;color:var(--a)}
@@ -119,7 +108,7 @@ dialog .title{margin-bottom:15px}
 .option{padding:15px 0;margin:0;border-top:1px solid var(--line);font-weight:570}
 .option small{margin-top:5px}
 .switch{appearance:none;padding:2px;width:43px;border-radius:20px;cursor:pointer;background:#62837c77;transition:background .2s}
-.switch:before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white;transition:transform .24s cubic-bezier(.18,.85,.32,1.24)}
+.switch:before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white;transition:transform .24s cubic-bezier(.2,.8,.2,1)}
 .switch:checked{background:var(--a)}
 .switch:checked:before{transform:translateX(19px);background:#0c3024}
 .switch:disabled{opacity:.5}
@@ -162,9 +151,7 @@ dialog .title{margin-bottom:15px}
  .track{margin:14px 0 8px}
  .tools{margin-top:12px}
  .graph{height:105px}
- #start{padding:0 0 60px}
  .axis{font-size:11px}
- .wave{height:28vh}
  dialog{padding:16px 18px 22px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}

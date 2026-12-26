@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Sidewire · P2P 파일 전송</title>
+<title>Sidewire · Radmin VPN</title>
 <style>/* CSS */</style></head>
-<body data-view="start">
+<body data-view="vpn">
 <main id="scene">
 <aside><div class="badge"><svg viewBox="0 0 32 32" fill="none"><path d="M5 12H27L21 6M27 20H5L11 26" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 <button id="dashboard" title="연결" aria-label="연결" class="icon active" data-i="signal"></button>
@@ -17,14 +17,9 @@
 <button id="how" class="icon" aria-label="사용 방법" title="사용 방법" data-i="help"></button>
 <button id="settingsBtn" class="icon" aria-label="설정" title="설정" data-i="settings"></button>
 </aside>
-<article><header><b>Sidewire</b><span class="chip" id="state" role="status">연결 전</span><div class="space"></div><span id="autoFlag" hidden>자동 수신</span><span id="mode">WebRTC · P2P</span></header>
+<article><header><b>Sidewire</b><span class="chip" id="state" role="status">확인 중</span><div class="space"></div><span id="autoFlag" hidden>자동 수신</span><span id="mode">Radmin VPN</span></header>
 <div class="body">
-<nav id="tabs" class="tabs" aria-label="연결 방식" hidden><button id="tabDirect" aria-pressed="true">일반 P2P</button><button id="tabVpn" aria-pressed="false">Radmin VPN</button></nav>
-<section id="start" class="view">
-<div class="wave" aria-hidden="true"><canvas id="loom"></canvas></div><h1>기기 연결</h1>
-<div class="actions"><button id="invite" class="primary" data-i="plus">초대 만들기</button><button id="join" data-i="enter">초대받기</button></div>
-</section>
-<section id="vpn" class="view" hidden>
+<section id="vpn" class="view">
 <div class="title"><h1>라드민 멤버</h1><button class="small" id="refreshVpn" data-i="reset">새로고침</button></div>
 <div id="selfLine" class="muted"></div>
 <div id="vpnRequest" hidden role="status">
@@ -40,22 +35,9 @@
 <div id="roster" tabindex="0" aria-label="기기 목록"></div>
 </div>
 </section>
-<section id="pair" class="view" hidden>
-<div class="title"><h1 id="pairTitle">초대 만들기</h1><button data-i="reset" class="back" id="back">처음으로</button></div>
-<div class="field" id="outBox" hidden>
-<label for="localCode"><span id="outLabel">내 초대 코드</span><span class="space"></span><button id="copy" class="small pale" data-i="copy">복사</button></label>
-<textarea id="localCode" spellcheck="false" rows="2" readonly></textarea>
-</div>
-<div class="field" id="inBox" hidden>
-<label for="remoteCode" id="inLabel">상대방의 초대 코드</label>
-<textarea id="remoteCode" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="여기에 붙여넣기"></textarea>
-<div class="actions"><button class="primary" id="apply" data-i="link">연결하기</button></div>
-</div>
-<div class="footline muted" id="hint" aria-live="polite"></div>
-</section>
 <section id="transfer" class="view" hidden>
 <div class="title"><h1>파일 전송</h1><button class="small danger" id="leave" data-i="off">연결 끊기</button></div>
-<div id="stats" class="muted"><span id="route">직접 연결</span><span id="ping"></span><span>확인 번호 <b class="mono" id="verify"></b></span></div>
+<div id="stats" class="muted"><span id="route">직접 연결</span><span>확인 번호 <b class="mono" id="verify"></b></span></div>
 <section class="chart">
 <div class="metrics"><div><span data-i="upRight">보내기</span><b id="txSpeed">0.0</b> MB/s</div><div><span data-i="downLeft">받기</span><b id="rxSpeed">0.0</b> MB/s</div><div class="space"></div><button id="range" class="small">최근 60초</button></div>
 <div class="graph"><canvas id="plot" role="img" aria-label="전송 속도 변화"></canvas></div>
@@ -63,7 +45,7 @@
 </section>
 <div id="rx"  class="file" hidden></div>
 <div id="tx" class="file" hidden></div>
-<input type="file" id="picker" hidden>
+
 <button id="drop" data-i="upload">파일 선택 또는 끌어놓기</button>
 </section>
 <div id="problem" role="alert"></div>
@@ -75,7 +57,7 @@
 <div id="desktopOptions" hidden><label class="option"><span class="space">Windows 시작 시 자동 실행<small>로그인하면 트레이에서 시작합니다.</small></span><input class="switch" role="switch" type="checkbox" id="startupToggle"></label>
 <label class="option"><span class="space">수락 없이 받기<small>라드민 연결 요청도 자동 수락합니다. 신뢰하는 망에서만 켜세요.</small></span><input class="switch" role="switch" type="checkbox" id="autoToggle"></label>
 <div class="option"><span class="space">기본 수신 폴더<small id="folderPath" dir="auto"></small></span><button class="small" id="openFolder">폴더 열기</button></div>
-<label class="option"><span class="space">자동 업데이트<small id="updatesText">Sidewire 1.4.1</small></span><input class="switch" role="switch" type="checkbox" id="updatesToggle"></label>
+<label class="option"><span class="space">자동 업데이트<small id="updatesText">Sidewire 1.5.0</small></span><input class="switch" role="switch" type="checkbox" id="updatesToggle"></label>
 <button class="small" id="check" data-i="reset">업데이트 확인</button>
 <div id="settingsError" role="alert"></div></div>
 <section class="credits"><h3>크레딧</h3><div>Powered By Kixha's R.Q.H</div><div>기여 : kophelthyst, jini0407</div></section>
@@ -86,19 +68,12 @@
 <h3>Windows에서 계속 받기</h3>
 <p>창을 닫으면 트레이에서 대기합니다. 종료하려면 트레이 아이콘을 우클릭하세요. 요청 알림을 누르면 창이 열립니다. 설정에서 자동 실행과 파일 자동 수신을 변경할 수 있습니다.</p>
 <h3>Radmin VPN · Windows</h3>
-<ol><li>두 PC를 같은 라드민 네트워크에 연결하고 양쪽에서 <b>Radmin VPN</b> 탭을 선택하세요.</li>
+<ol><li>두 PC를 같은 라드민 네트워크에 연결하고 양쪽에서 Sidewire를 실행하세요.</li>
 <li>라드민 창을 열어 두면 멤버 이름과 네트워크를 불러옵니다. 최근 응답한 멤버만 표시됩니다. ‘전송 불가’는 라드민에서만 응답한 경우입니다. 방화벽이 응답을 막으면 온라인이어도 보이지 않을 수 있습니다.</li>
 <li>전송 가능한 상대에게 연결을 요청하세요. 목록에서 찾지 못하면 <b>IP 확인</b>에 상대의 라드민 주소를 입력하세요.</li>
 <li>연결되면 확인 번호를 대조하고 파일을 보내세요. 전송이 끊기면 같은 사람과 다시 연결하세요.</li>
 <li><b>수락 없이 받기</b>를 켜면 라드민 연결과 파일 수신을 자동으로 수락합니다. 목록 필터와 관계없이 같은 라드민 망의 멤버가 파일을 보낼 수 있습니다.</li></ol>
-<h3>일반 P2P</h3>
-</div><ol>
-<li>한 명이 <b>초대 만들기</b>를 누르고 초대 코드를 디스코드 DM으로 보냅니다.</li>
-<li>상대는 <b>초대받기</b>에서 코드를 붙여넣고 <b>응답 만들기</b>를 누릅니다. 응답 코드를 복사해 돌려보냅니다.</li>
-<li>초대한 사람이 응답 코드를 붙여넣고 <b>연결하기</b>를 누릅니다.</li>
-<li>서로 확인 번호가 같은지 음성으로 확인하고, 보낼 파일을 선택합니다. 받는 사람이 수락하면 전송합니다.</li>
-</ol><p>연결 코드는 IP 주소 등 접속 정보를 포함할 수 있습니다. 신뢰하는 상대에게만 보내세요.</p>
-<p>끊기면 두 창을 열어 둔 채 같은 사람과 다시 연결하세요. 보내던 쪽이 재전송을 요청하고 받는 쪽이 수락하면 이어서 전송합니다.</p></section>
+</div><p>끊기면 두 창을 열어 둔 채 같은 사람과 다시 연결하세요. 보내던 쪽이 재전송을 요청하고 받는 쪽이 수락하면 이어서 전송합니다.</p></section>
 <section id="report" hidden><pre id="log"></pre><button class="pale small" id="logCopy" data-i="copy">진단 내용 복사</button></section>
 </dialog>
 <div role="status" id="note" hidden></div>

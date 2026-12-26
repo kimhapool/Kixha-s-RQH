@@ -1,4 +1,4 @@
-# Sidewire 1.4.1 빌드
+# Sidewire 1.5.0 빌드
 
 Windows 10 또는 11 x64에서 Rust stable MSVC, Visual Studio C++ Build Tools와 Windows SDK, Node.js 22 이상, PowerShell 7을 준비합니다. MSI 빌드는 .NET SDK와 WiX 5.0.2를 사용합니다. 실행 환경에는 WebView2 Runtime이 필요합니다.
 
@@ -8,31 +8,35 @@ Windows 10 또는 11 x64에서 Rust stable MSVC, Visual Studio C++ Build Tools�
 ./build.ps1 -Msi
 ```
 
-`../outputs` 안에 `Sidewire.exe`, `Sidewire.html`, `Sidewire-1.4.1.msi`가 생성됩니다. 사용자별 설치이며 기존 UpgradeCode를 유지합니다. 설치 서비스를 실행하는 별도 서버는 없습니다.
+`../outputs` 안에 `Sidewire.exe`와 `Sidewire-1.5.0.msi`가 생성됩니다. 사용자별 설치이며 기존 UpgradeCode를 유지합니다. 설치 서비스를 실행하는 별도 서버는 없습니다.
 
 ## 코드 구성
 
 - `src/main.rs`는 tao와 wry로 Windows 창과 내장 HTML을 연결합니다. `src/desktop.rs`는 트레이, 알림, 시작 프로그램과 설정을 관리합니다.
-- `src/roster.rs`와 `src/vpn.rs`는 라드민 모드에서만 활성 26.x 인터페이스를 사용합니다. Windows 접근성 API로 RvRvpnGui의 네트워크 목록을 읽고 멤버별 응답을 확인합니다. 응답이 14초 이상 없으면 다음 갱신에서 제외합니다.
+- `src/roster.rs`와 `src/vpn.rs`는 활성 26.x 인터페이스를 사용합니다. Windows 접근성 API로 RvRvpnGui의 네트워크 목록을 읽고 멤버별 응답을 확인합니다. 응답이 14초 이상 없으면 다음 갱신에서 제외합니다.
 - `src/channel.rs`는 SW-RV1의 32 KiB 프레임과 TLS를 사용합니다. 검색 응답의 인증서 지문을 확인하고 양쪽 확인 번호를 표시합니다. 최초 검색만으로 상대를 신뢰할 수 없으므로 별도 채널에서 번호를 대조합니다.
-- `src/source.rs`는 라드민 파일 선택과 원본 읽기, `src/disk.rs`는 수신 파일 크기 및 해시 검증과 이름 충돌 방지, Windows 영역 정보 기록을 담당합니다. `src/shared.rs`는 WebView2와 Rust 간에 1 MiB 공유 버퍼를 사용합니다. 공유 버퍼 미지원 시 전용 앱 내부의 이진 요청을 사용합니다.
-- `app.js`는 P2P 초대, WebRTC와 양방향 전송 상태를 처리합니다. `page.html`, `pulse.css`, `pulse.js`는 화면과 실제 처리량 표시를 담당합니다. `build.mjs`가 글꼴과 코드를 HTML 한 파일에 묶습니다.
-- `src/update.rs`는 정해진 GitHub 경로의 업데이트 서명과 MSI 해시를 검증합니다. 서명 도구 `SignFeed.cs`는 배포자 전용입니다. 일반 빌드에는 개인 키가 필요 없습니다. 기존 CNG 키를 가진 배포자만 `./installer.ps1 -PublishFeed`를 사용합니다. 개인 키를 소스에 추가하지 마세요.
+- `src/source.rs`는 라드민 파일 선택과 원본 읽기, `src/disk.rs`는 수신 파일 크기 및 해시 검증과 이름 충돌 방지, Windows 영역 정보 기록을 담당합니다. 파일 선택과 Windows에서 끌어놓기 모두 원본 경로를 화면에 전달하지 않고 Rust에서 파일을 엽니다.
+- `app.js`는 라드민 멤버 목록과 양방향 전송 상태를 처리합니다. `page.html`, `pulse.css`, `pulse.js`는 화면과 실제 처리량 표시를 담당합니다. `build.mjs`가 글꼴과 코드를 묶어 WebView2에 내장합니다.
+- `src/update.rs`는 정해진 GitHub 경로의 MSI와 포터블 EXE의 개별 업데이트 서명과 파일 해시를 검증합니다. 서명 도구 `SignFeed.cs`는 배포자 전용입니다. 일반 빌드에는 개인 키가 필요 없습니다. 기존 CNG 키를 가진 배포자만 `./installer.ps1 -PublishFeed`를 사용합니다. 개인 키를 소스에 추가하지 마세요.
 - `Icon.cs`는 미리 포함된 ICO와 PNG의 생성 도구입니다. `InstallerProbe.cs`는 설치 시험 도구입니다. 앱 프로세스는 Rust로 빌드합니다.
 
 ## 확인 방법
 
 ```powershell
-python -m pip install playwright
+python -m pip install playwright cryptography
 ./build.ps1 -Test -Msi
 ./check-installer.ps1
+python -X utf8 tests/upgrade.py
 python -X utf8 tests/views.py
-python -X utf8 tests/rate.py full
-cargo test --release --features qa -- --ignored --skip previous --nocapture
+cargo test --release --features qa compatibility::adapter -- --ignored --nocapture
 python -X utf8 package_release.py
 ```
 
-Edge와 Chrome을 설치한 Windows PC에서 시험합니다. `-Test`는 기능 테스트용 Rust 실행 파일 두 개를 숨김 창으로 띄웁니다. 라드민 테스트 주소는 루프백이고 포트는 44871입니다. 실제 사용자의 설정, 트레이와 라드민 멤버는 사용하지 않습니다. 일반 P2P 시험은 실제 WebRTC와 STUN을 사용합니다. `tests/views.py`의 이름과 주소는 예시입니다. `check-installer.ps1`은 별도 제품 ID로 두 버전을 설치하고 재시작 인수와 제거를 검사합니다.
+Edge를 설치한 Windows PC에서 시험합니다. `-Test`는 기능 테스트용 Rust 실행 파일 두 개를 숨김 창으로 띄웁니다. 라드민 테스트 주소는 루프백이고 포트는 44871입니다. 실제 사용자의 설정, 트레이와 라드민 멤버는 사용하지 않습니다. `tests/views.py`의 이름과 주소는 예시입니다. `check-installer.ps1`은 별도 제품 ID로 두 버전을 설치하고 재시작 인수와 제거를 검사합니다.
+
+`tests/upgrade.py`는 임시 폴더에서 1.4.1 버전 번호를 붙인 새 업데이트 코드를 빌드하고 일회용 테스트 키와 로컬 피드를 사용합니다. 실제 배포 키는 필요 없습니다. 설정이 열린 상태에서 자동 확인, 별도 제품 ID의 MSI 업그레이드, 이름을 바꾼 포터블 EXE 교체와 트레이 재시작을 확인합니다. `tests/native.py rate`는 중간에 연결을 끊지 않고 루프백 TLS 전송을 측정한 뒤 같은 파일명으로 양방향 동시 전송과 내용 검증을 실행합니다.
+
+배포 시 `./build.ps1 -PublishFeed`가 생성한 `update.json`과 `portable.json`을 각각 `Sidewire.msi`, `Sidewire.exe`와 함께 게시하고 `cargo test --locked --release update::tests::live -- --ignored`로 두 파일을 검증합니다.
 
 `src/compatibility.rs`의 previous 시험은 1.3.0의 SW-RV1 테스트 상대가 별도로 실행 중일 때만 사용합니다. `CLIENT` 환경 변수가 있으면 Rust가 연결을 요청합니다. 이 시험은 127.0.0.3의 상대가 hello 메시지를 교환하는 구성입니다.
 

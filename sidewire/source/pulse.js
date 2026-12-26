@@ -1,36 +1,13 @@
 export function pulse($,read){
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  const scene=$('scene'), data=[],tau=Math.PI*2;
- let range=60,last=0,start=performance.now(),lastSample=0,previous=[null,null],rates=[0,0];
+ let range=60,last=0,lastSample=0,previous=[null,null],rates=[0,0];
  function canvas(id){
    const c=$(id),r=Math.min(devicePixelRatio,2),w=c.clientWidth,h=c.clientHeight;
    if(!w||!h)return;
    if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=w*r;c.height=h*r}
    const ctx=c.getContext('2d');ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h);
    return {ctx,w,h}
- }
- function loom(t){
-   const a=canvas('loom');if(!a)return;
-   const {ctx,w,h}=a,mid=h*.5;
-   const grad=ctx.createLinearGradient(0,0,w,0);
-   for(const [pos,c]of [[0,'#20997400'],[.18,'#28cb99'],[.49,'#89ffbd'],[.78,'#52ebd0'],[1,'#20bda000']])grad.addColorStop(pos,c);
-   ctx.strokeStyle=grad;ctx.globalCompositeOperation='lighter';
-   const amp=Math.min(1,w/490)*h*.34;
-   function y(x,f){
-     const k=x/w,env=Math.sin(k*Math.PI)**1.85;
-     return mid+amp*env*(Math.sin(k*12.5+f*2.8+t*.92)*.66+Math.sin(k*22.5-f*2.1-t*.67)*.47+Math.cos(k*6+t*.48)*.21)
-   }
-   for(let i=0;i<39;i++){
-     const f=i/38;
-     ctx.beginPath();ctx.lineWidth=i%11===0?1.4:.72;ctx.globalAlpha=i%11===0?.76:.2+Math.sin(f*6)*.075;
-     for(let x=0;x<=w;x+=3)ctx.lineTo(x,y(x,f));ctx.stroke()
-   }
-   for(let i=0;i<8;i++){
-     const f=i/8,x=w*((.147*i+t*(.1+.008*i))%1);
-     ctx.globalAlpha=Math.sin(Math.PI*x/w);ctx.fillStyle='#9fffe1';ctx.shadowColor='#51ffb3';ctx.shadowBlur=10;
-     ctx.beginPath();ctx.arc(x,y(x,f),1.35,0,tau);ctx.fill()
-   }
-   ctx.shadowBlur=0;ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'
  }
  function sample(t){
    const jobs=read();
@@ -72,7 +49,6 @@ export function pulse($,read){
  function animate(t){
    requestAnimationFrame(animate);
    if(t-last<(reduce.matches?500:33))return;last=t;
-   if(!scene.classList.contains('tight'))loom(reduce.matches?1.2:(t-start)/1000+1);
    if(document.body.dataset.view==='transfer'){sample(t);chart(t)}
  }
  requestAnimationFrame(animate);
@@ -85,7 +61,7 @@ export function pulse($,read){
    $('historyView').showModal()
  };
  $('exitHistory').onclick=()=>$('historyView').close();
- $('dashboard').onclick=()=>{if(document.body.dataset.view==='pair')$('back').click();else{scene.scrollIntoView({behavior:reduce.matches?'instant':'smooth'});(document.body.dataset.view==='transfer'?$('drop'):document.body.dataset.view==='vpn'?$('refreshVpn'):$('invite')).focus()}};
+ $('dashboard').onclick=()=>{scene.scrollIntoView({behavior:reduce.matches?'instant':'smooth'});(document.body.dataset.view==='transfer'?$('leave'):$('refreshVpn')).focus()};
  document.addEventListener('click',e=>{
   const btn=e.target.closest('button');if(!btn||reduce.matches)return;
   btn.animate([{transform:'scale(.96)'},{transform:'scale(1.02)'},{transform:'scale(1)'}],{duration:225,easing:'ease-out'})

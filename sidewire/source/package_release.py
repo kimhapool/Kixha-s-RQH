@@ -8,9 +8,9 @@ names="""app.js pulse.js pulse.css page.html build.mjs build.rs build.ps1
 Cargo.toml Cargo.lock package.json package-lock.json BUILD.md Icon.cs sidewire.ico
 InstallerProbe.cs Sidewire.manifest Sidewire.wxs SignFeed.cs UpdatePublic.xml
 PretendardVariable.woff2 OFL.txt WebView2-LICENSE.txt WebView2-NOTICE.txt THIRD-PARTY.txt
-notices.py installer.ps1 check-installer.ps1 qa.py package_release.py 사용법.txt .gitattributes""".split()
+notices.py installer.ps1 check-installer.ps1 package_release.py 사용법.txt .gitattributes""".split()
 def package(name,files):
-    path=out/('Sidewire-1.4.1-'+name+'.zip')
+    path=out/('Sidewire-1.5.0-'+name+'.zip')
     with ZipFile(path,'w',ZIP_DEFLATED,compresslevel=9) as z:
         for member,item in sorted(files.items()):
             z.write(item,member)
@@ -24,4 +24,4 @@ for pattern in ['src/*.rs','tests/*.js','tests/*.py','tests/feed.json','docs/*.p
     for item in src.glob(pattern):
         sources[item.relative_to(src).as_posix()]=item
 package('Source',sources)
-package('Windows',{f.name:f for f in [out/'Sidewire-1.4.1.msi',out/'Sidewire.html',src/'사용법.txt',src/'THIRD-PARTY.txt']})
+package('Windows',{f.name:f for f in [out/'Sidewire-1.5.0.msi',out/'Sidewire.exe',src/'사용법.txt',src/'THIRD-PARTY.txt']})

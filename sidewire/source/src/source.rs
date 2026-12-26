@@ -1,4 +1,4 @@
-//! File handles only enter through a local picker. The web UI receives an opaque id.
+//! File handles only enter through a local picker or an OS drop. The web UI receives an opaque id.
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,6 +23,10 @@ pub fn choose(reader: Reader, key: String) -> Result<String> {
         .set_title("보낼 파일 선택")
         .pick_file()
         .context("cancel")?;
+    open(reader, key, path)
+}
+pub fn open(reader: Reader, key: String, path: std::path::PathBuf) -> Result<String> {
+    ensure!(path.is_file(), "file");
     let name = path.file_name().context("name")?.to_string_lossy();
     let file = OpenOptions::new().read(true).share_mode(1).open(&path)?;
     ensure!(file.metadata()?.is_file(), "file");

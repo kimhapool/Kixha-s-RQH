@@ -154,6 +154,7 @@ pub async fn run(
     let read = async {
         let mut buf = [0u8; 32768];
         let mut last = 0;
+        let mut posted = std::time::Instant::now();
         loop {
             let mut head = [0; 3];
             timeout(Duration::from_secs(65), reader.read_exact(&mut head)).await??;
@@ -175,7 +176,12 @@ pub async fn run(
                     let pos = f
                         .append(data)
                         .context("저장 공간과 파일 크기를 확인하세요.")?;
-                    if pos.saturating_sub(last) >= 256 * 1024 || pos < last || f.complete() {
+                    if pos.saturating_sub(last) >= 2 * 1024 * 1024
+                        || posted.elapsed() >= Duration::from_millis(65)
+                        || pos < last
+                        || f.complete()
+                    {
+                        posted = std::time::Instant::now();
                         last = pos;
                         ev.post("progress", pos.to_string())
                     }
