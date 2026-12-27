@@ -13,13 +13,13 @@ internal fun blend(a:Int,b:Int,t:Float):Int {
 }
 internal class Palette(val light:Float) {
     fun pick(a:Long,b:Long)=blend(a.toInt(),b.toInt(),light)
-    val bg=pick(0xff2a2d32,0xffeff2f6)
-    val fg=pick(0xffe6e9ef,0xff1c2936)
-    val secondary=pick(0xffa0a8b5,0xff536273)
-    val accent=pick(0xff00e5ff,0xff00677b)
+    val bg=pick(0xff2a2d32,0xfff5f8fc)
+    val fg=pick(0xffe6e9ef,0xff102943)
+    val secondary=pick(0xffa0a8b5,0xff50677e)
+    val accent=pick(0xff00e5ff,0xff065fa7)
     val quiet=pick(0xff91a5ac,0xff516d75)
-    val gold=pick(0xffffcd62,0xffa95400)
-    val shadow=pick(0xff111418,0xffb5c2d0)
+    val gold=pick(0xffffcd62,0xffaa4a00)
+    val shadow=pick(0xff111418,0xffadbed3)
     val raised=pick(0xff40444b,0xffffffff)
 }
 
@@ -48,26 +48,42 @@ internal open class Control(context:Context) : View(context) {
         super.setPressed(pressed)
         pressedChanged?.invoke(pressed)
     }
+    protected open fun inside(x:Float,y:Float) = x>=0 && x<width && y>=0 && y<height
+    private var activePointer=-1
+    private val slop=ViewConfiguration.get(context).scaledTouchSlop
     override fun onTouchEvent(e:MotionEvent):Boolean {
-        if(canSwipe?.invoke()==true){
-            when(e.actionMasked){
-                MotionEvent.ACTION_DOWN->{x0=e.x;y0=e.y;swiped=false}
-                MotionEvent.ACTION_MOVE->if(!swiped&&abs(e.x-x0)>dp*40&&abs(e.x-x0)>1.3f*abs(e.y-y0)){
-                    isPressed=false
-                    swiped=true
-                }
-                MotionEvent.ACTION_UP->if(swiped){
-                    isPressed=false
-                    onSwipe?.invoke(if(e.x<x0)1L else -1L)
-                    return true
-                }
+        if(!isEnabled)return false
+        when(e.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                if(!inside(e.x,e.y))return false
+                activePointer=e.getPointerId(0)
+                x0=e.x; y0=e.y
+                swiped=false
+                isPressed=true
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE->{
+                if(activePointer<0)return true
+                if(canSwipe?.invoke()==true && abs(e.x-x0)>dp*40 && abs(e.x-x0)>1.3f*abs(e.y-y0))swiped=true
+                if(swiped || e.x < -slop || e.x>width+slop || e.y < -slop || e.y>height+slop)isPressed=false
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL->{
+                activePointer=-1
+                isPressed=false
+                swiped=false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            MotionEvent.ACTION_UP->{
+                val valid=activePointer==e.getPointerId(0)
+                val tap=valid && isPressed && inside(e.x,e.y)
+                activePointer=-1
+                isPressed=false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if(valid && swiped)onSwipe?.invoke(if(e.x<x0)1L else -1L)
+                else if(tap)performClick()
             }
         }
-        if(e.actionMasked==MotionEvent.ACTION_POINTER_DOWN) {
-            isPressed=false
-            return true
-        }
-        return super.onTouchEvent(e)
+        return true
     }
     val brush=Paint(Paint.ANTI_ALIAS_FLAG)
     fun focusRing(c:Canvas,rect:RectF,radius:Float){
@@ -93,6 +109,12 @@ internal class ThemeSwitch(context:Context):Control(context) {
         val y=height*.5f
         brush.color=ink.fg
         brush.alpha=(255*.94f).roundToInt()
+        if(m>.01f) {
+            brush.style=Paint.Style.FILL
+            brush.color=blend(ink.bg,0xffe4eef9.toInt(),m)
+            c.drawCircle(x,y,19f*u,brush)
+            brush.color=ink.accent
+        }
         c.save()
         c.translate(x,y)
         c.scale(u,u)
@@ -140,10 +162,14 @@ internal class RollButton(context:Context):Control(context) {
         contentDescription="굴리기"
 
     }
-    override fun onTouchEvent(e:MotionEvent):Boolean {
-        if(e.actionMasked==MotionEvent.ACTION_DOWN && (e.y<pad||e.y>height-pad||e.x<pad||e.x>width-pad))return false
-        return super.onTouchEvent(e)
-    }
+    var cancelMode=false
+        set(value) {
+            if(field==value)return
+            field=value
+            contentDescription=if(value)"계산 취소" else "굴리기"
+            invalidate()
+        }
+    override fun inside(x:Float,y:Float)=x>=pad && x<=width-pad && y>=pad && y<=height-pad
     private fun paintSkin(c:Canvas,w:Palette,down:Float) {
         val p=pad.toFloat()
         bounds.set(p,p,width-p,height-p)
@@ -151,6 +177,15 @@ internal class RollButton(context:Context):Control(context) {
 
         val glow=down
         brush.style=Paint.Style.FILL
+        if(w.light>.5f){
+            brush.color=if(down>.5f)0xff024b89.toInt() else 0xff0866b6.toInt()
+            if(down<.5f)brush.setShadowLayer(12*dp,0f,5*dp,0x4702498c)
+            c.drawRoundRect(bounds,rad,rad,brush)
+            brush.clearShadowLayer()
+            brush.color=if(down>.5f)0xff03538f.toInt() else 0xff086abf.toInt()
+            c.drawRoundRect(bounds.left+dp,bounds.top+dp,bounds.right-dp,bounds.bottom-2*dp,rad,rad,brush)
+            return
+        }
         brush.color=w.bg
         brush.setShadowLayer(16f*dp,-7f*dp,-7f*dp,blend(w.raised,w.bg,down))
         c.drawRoundRect(bounds,rad,rad,brush)
@@ -211,10 +246,15 @@ internal class RollButton(context:Context):Control(context) {
         drawSkin(c,1,down*(1f-w.light))
         drawSkin(c,2,w.light)
         drawSkin(c,3,down*w.light)
+        if(quiet*w.light>.001f){
+            brush.style=Paint.Style.FILL
+            brush.color=blend(Color.TRANSPARENT,0xff394e68.toInt(),quiet*w.light*.72f)
+            c.drawRoundRect(bounds,rad,rad,brush)
+        }
         type.textSize=labelSize
-        type.color=blend(w.accent,w.quiet,quiet)
-        type.alpha=(255*(1f-.6f*blocked)).roundToInt()
-        c.drawText("굴리기",width*.5f,height*.5f-(type.ascent()+type.descent())*.5f+down*dp,type)
+        type.color=blend(blend(w.accent,w.quiet,quiet),Color.WHITE,w.light)
+        type.alpha=(255*(1f-(.60f-.29f*w.light)*blocked)).roundToInt()
+        c.drawText(if(cancelMode)"계산 취소" else "굴리기",width*.5f,height*.5f-(type.ascent()+type.descent())*.5f+down*dp,type)
         focusRing(c,bounds,rad)
     }
 }

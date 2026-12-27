@@ -15,7 +15,7 @@ import kotlin.math.*
 
 internal fun fmt(n:Long)="%,d".format(Locale.US,n)
 
-internal class Adjust(context:Context, val kind:Int):Control(context) {
+internal class Adjust @JvmOverloads constructor(context:Context, val kind:Int=0):Control(context) {
     var label=""
     init {
         isHapticFeedbackEnabled=false
@@ -34,7 +34,9 @@ internal class Adjust(context:Context, val kind:Int):Control(context) {
             brush.color=blend(p.bg,p.accent,.13f)
             c.drawRoundRect(dp*4,dp*4,width-dp*4,height-dp*4,22*dp,22*dp,brush)
         }
-        brush.color=if(isEnabled) p.fg else blend(p.fg,p.bg,.69f)
+        brush.color=if(isEnabled) {
+            if(abs(kind)==1)blend(p.fg,p.accent,p.light) else p.fg
+        } else blend(p.fg,p.bg,.69f)
         if(kind==0){
             brush.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
             brush.textAlign=Paint.Align.CENTER
@@ -91,12 +93,56 @@ internal fun Table.chooseValue(host:MainActivity, p:Palette, title:String, initi
         importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
     }
     panel.addView(editor, LinearLayout.LayoutParams(-1,-2).apply {topMargin=d(12)})
+    val failure=TextView(host).apply {
+        setTextColor(blend(0xffffa7a1.toInt(),0xffae2b20.toInt(),p.light))
+        textSize=14f
+        setPadding(0,d(6),0,d(4))
+        accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility=View.GONE
+    }
+    panel.addView(failure)
+    editor.addTextChangedListener(object:TextWatcher {
+        override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){
+            failure.visibility=View.GONE
+        }
+        override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int)=Unit
+        override fun afterTextChanged(s:Editable?)=Unit
+    })
+    if(max==Long.MAX_VALUE && title=="주사위 개수") {
+        val warning=TextView(host).apply {
+            setTextColor(p.secondary)
+            textSize=14f
+            setPadding(0,d(6),0,d(4))
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        panel.addView(warning)
+        fun warn(){
+            val count=editor.text.toString().toLongOrNull()?:0
+            warning.visibility=if(count>ASYNC_THRESHOLD) View.VISIBLE else View.GONE
+            val copy=if(count>=100_000_000L)"계산이 오래 걸릴 수 있어요.\n진행 중에 취소할 수 있습니다."
+            else "9개씩 표시합니다.\n합계 계산 중에 취소할 수 있어요."
+            if(warning.text!=copy)warning.text=copy
+        }
+        warn()
+        editor.addTextChangedListener(object:TextWatcher{
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int)=warn()
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int)=Unit
+            override fun afterTextChanged(s:Editable?)=Unit
+        })
+    }
     val actions=LinearLayout(host).apply{gravity=Gravity.END}
     val ok=TextView(host)
     fun submit(){
         val n=editor.text.toString().toLongOrNull()
         if(n==null||n<1||n>max) {
-            editor.error=if(n!=null&&n<1)"1 이상 입력하세요" else "최대 "+fmt(max)+"까지 입력하세요"
+            val reason=when {
+                editor.text.isEmpty() -> "숫자를 입력하세요"
+                n!=null && n<1 -> "1 이상 입력하세요"
+                else -> "최대 "+fmt(max)+"까지 입력하세요"
+            }
+            failure.text=reason
+            failure.visibility=View.VISIBLE
+            editor.selectAll()
             return
         }
         dialog.dismiss()
@@ -123,7 +169,7 @@ internal fun Table.chooseValue(host:MainActivity, p:Palette, title:String, initi
     dialog.setContentView(ScrollView(host).apply {addView(panel)})
     dialog.window?.apply {
         setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         setDimAmount(.45f)
     }
     dialog.setOnDismissListener{ this@chooseValue.requestFocus() }

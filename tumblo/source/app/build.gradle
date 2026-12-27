@@ -1,39 +1,39 @@
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
 }
 android {
-    namespace 'com.kixha.tumblo'
-    compileSdk 36
+    namespace = 'com.kixha.tumblo'
+    compileSdk = 37
     defaultConfig {
         applicationId 'com.kixha.tumblo'
-        minSdk 26
-        targetSdk 36
-        versionCode 10000
-        versionName '1.0.0'
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 10001
+        versionName = '1.0.1'
     }
     signingConfigs {
         if (System.getenv('TUMBLO_STORE')) {
             production {
-                storeFile file(System.getenv('TUMBLO_STORE'))
-                storePassword System.getenv('TUMBLO_PASS')
-                keyAlias 'tumblo'
-                keyPassword System.getenv('TUMBLO_PASS')
+                storeFile = file(System.getenv('TUMBLO_STORE'))
+                storePassword = System.getenv('TUMBLO_PASS')
+                keyAlias = 'tumblo'
+                keyPassword = System.getenv('TUMBLO_PASS')
             }
         }
     }
     buildTypes {
         release {
-            if (System.getenv('TUMBLO_STORE')) signingConfig signingConfigs.production
-            minifyEnabled true
-            shrinkResources true
+            if (System.getenv('TUMBLO_STORE')) signingConfig = signingConfigs.production
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
+    lint { warningsAsErrors = true }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget='17' }
+
 }
 dependencies { testImplementation 'junit:junit:4.13.2' }

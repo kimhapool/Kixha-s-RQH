@@ -52,6 +52,7 @@ class Verification {
     @Test fun sumAndPaging(){
         for(n in listOf(1L,2,9,10,43,2048,2049,1000000)){
             val b=Batch(n,12345678L)
+            val counts=LongArray(6)
             var seen=0L
             var sum=0L
             for(page in b.last downTo 0L){
@@ -59,15 +60,35 @@ class Verification {
                 assertTrue(values.all{it in 1..6})
                 seen+=values.size
                 sum+=values.sum()
+                values.forEach{counts[it-1]++}
             }
             assertEquals(n,seen)
-            assertEquals(fmt(sum),b.sum(AtomicBoolean(false)) {})
+            val totals=b.aggregate(AtomicBoolean(false)){}!!
+            assertEquals(fmt(sum),totals.formatted)
+            assertArrayEquals(counts,totals.hits)
+            assertEquals(n,totals.count)
         }
     }
     @Test fun maxAndCancel(){
         val b=Batch(Long.MAX_VALUE,275L)
         assertEquals(Long.MAX_VALUE,b.last*9+b.faces(b.last).size)
         assertArrayEquals(b.faces(b.last),b.faces(b.last))
-        assertNull(b.sum(AtomicBoolean(true)){})
+        assertNull(b.aggregate(AtomicBoolean(true)){})
+    }
+    @Test fun sumBeyondLong(){
+        val stats=Breakdown(longArrayOf(0L,0L,0L,0L,0L,Long.MAX_VALUE))
+        assertEquals("55,340,232,221,128,654,842",stats.formatted)
+    }
+    @Test fun cancellationAndResume(){
+        val b=Batch(120_000_000L,42L)
+        val cancel=AtomicBoolean(false)
+        var done=0L
+        val stopped=b.aggregate(cancel){done=it;cancel.set(true)}
+        assertNull(stopped)
+        assertTrue(done in 1L until b.count)
+        cancel.set(false)
+        val actual=b.aggregate(cancel){}!!
+        assertEquals(b.count,actual.count)
+        assertArrayEquals(Batch(b.count,b.seed).aggregate(cancel){}!!.hits,actual.hits)
     }
 }

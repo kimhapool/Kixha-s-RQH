@@ -52,7 +52,13 @@ vec3 shade(vec3 p,vec3 view,float floorH){
  base*=mix(.65,.89,whiteMode)+mix(.35,.11,whiteMode)*smoothstep(-.04,.62,floorH);
  float top=smoothstep(.92,.99,N.y);
  vec3 tint=mix(ice,gold,amber*top);
- vec3 shadeBefore=base;
+ // White porcelain: cool bounce on side faces, broad studio key and a narrow rim.
+ vec3 porcelain=vec3(.997,.999,1.) - vec3(.183,.139,.092)*(1.-sat(N.y));
+ porcelain+=vec3(.043,.041,.035)*(light-.74)+.069*silk+.063*strip;
+ porcelain+=vec3(.038,.047,.06)*rim;
+ porcelain-=vec3(.045,.037,.022)*(1.-smoothstep(0.,.58,floorH));
+ porcelain-=vec3(.046,.033,.019)*gauss(facing-.52,.24)*(1.-light);
+ base=mix(base,porcelain,whiteMode);
  base+=mix(gold,vec3(.24,.116,-.09),whiteMode)*halo*.36*rim;
  if(d<.415){
   vec2 gradient=vec2(pipDist(uv+vec2(.001,0),face)-d,pipDist(uv+vec2(0,.001),face)-d)*1000.;
@@ -67,8 +73,29 @@ vec3 shade(vec3 p,vec3 view,float floorH){
   float lens=1.-smoothstep(.118-aa,.118+aa,d);
   vec3 core=tint*dim*(1.025-.105*sq(min(1.,d/.113))+.062*side);
   core+=spec*(.045+.23*gauss(d-.086,.012)*pow(sat(side*1.37),4.))*dim;
-  core=mix(core,shadeBefore*.82,idle*(1.-smoothstep(.070-aa,.070+aa,d)));
+  core=mix(core,mix(bg*.36,vec3(1.),whiteMode),idle*(1.-smoothstep(.063-aa,.063+aa,d)));
   base=mix(base,core,lens);
+  // A recessed lens keeps a deep upper lip and a brighter pool of reflected light.
+  if(whiteMode>.001) {
+    float metal=amber*top;
+    float aaW=aa*.95;
+    float hole=1.-smoothstep(.140-aaW,.140+aaW,d);
+    float inside=1.-smoothstep(.122-aaW,.122+aaW,d);
+    float g=clamp(side*1.45,-1.,1.);
+    float rr=min(d/.123,1.);
+    vec3 lip=mix(vec3(.65,.72,.79),vec3(.99,1.,1.),.5-.5*g);
+    vec3 body=mix(vec3(.025,.29,.57),vec3(.86,.356,.013),metal);
+    vec3 bounce=mix(vec3(.0,.766,.94),vec3(1.,.805,.19),metal);
+    vec3 bead=mix(body,bounce,sat(.33-.56*g*rr));
+    bead*=1.-.37*smoothstep(.69,1.,rr)-.11*max(g,0.);
+    bead+=vec3(.59,.79,.94)*(.42*gauss(rr-.62,.105)*pow(sat(g),11.)+.054*gauss(rr-.64,.3));
+    bead+=vec3(.13,.12,.08)*gauss(rr-.82,.075)*sat(-g);
+    bead=mix(bead,vec3(.995,.999,1.),idle*(1.-smoothstep(.071-aaW,.071+aaW,d)));
+    vec3 enamel=mix(porcelain,lip,hole);
+    enamel=mix(enamel,bead*(.72+.28*dim),inside);
+    enamel+=halo*metal*vec3(.14,-.028,-.2)*gauss(d-.124,.081);
+    base=mix(base,enamel,whiteMode);
+  }
  }
  return base;
 }
@@ -119,7 +146,13 @@ vec3 scene(vec2 pixel, out bool hit){hit=false;
  color-=whiteMode*vec3(.044,.026,.0)*shadowWeight;
  float edge=halo>.001?lineDist(origin,ray):1.;
  color+=mix(gold,vec3(.17,-.32,-.92),whiteMode)*halo*(.30*gauss(max(0.,edge),.235)+.050*gauss(max(0.,edge),.43));
- return color;
+ float floorDistance=max(0.,diffuse);
+ float shortFall=gauss(floorDistance,.094+.21*gap)/(1.+gap*2.2);
+ float spread=gauss(max(0.,sh),.137+.34*gap)/(1.+gap*1.4);
+ vec3 drop=bg-vec3(.031,.024,.018)*shortFall-vec3(.077,.057,.034)*spread-vec3(.111,.088,.066)*ao;
+ drop+=vec3(.067,.042,.020)*lift;
+ drop+=vec3(.16,-.17,-.64)*halo*(.64*gauss(max(0.,edge),.163)+.20*gauss(max(0.,edge),.31));
+ return mix(color,drop,whiteMode);
 }
 
 void main(){

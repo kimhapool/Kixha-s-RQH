@@ -67,7 +67,8 @@ internal class Fade(var value:Float) {
 }
 
 @Suppress("DEPRECATION")
-internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(host) {
+internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=null):ViewGroup(context) {
+    private val host=context as MainActivity
     private val dp=resources.displayMetrics.density
     private fun d(v:Float)=(v*dp).roundToInt()
     private fun sp(v:Float)=TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,v,resources.displayMetrics)
@@ -80,8 +81,12 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
     private var count=prefs.getLong("count",1L).coerceAtLeast(1L)
     private var page=state?.getLong("page")?.coerceIn(0,(count-1)/9)?:0L
     private var batch=state?.takeIf{it.containsKey("seed")}?.let{Batch(count,it.getLong("seed"))}
-    private var sum:String?=state?.getString("sum")
-    private var progress="계산 중"
+    private var summary:Breakdown?=state?.getLongArray("hits")?.let(::Breakdown)
+    private val sum get()=summary?.formatted
+    private var processed=0L
+    private var progress="0%"
+    private val calculating get()=batch!=null&&summary==null
+    private var wasCancelled=false
     private var abort=java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val length get()=min(9L,count-page*9).toInt()
@@ -99,6 +104,12 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
     private val die=Control(host)
     private val button=RollButton(host)
     private val toggle=ThemeSwitch(host)
+    private val shake=ShakeSwitch(host).apply { checked=prefs.getBoolean("shake",true) }
+    private val sensor:ShakeInput=ShakeInput(host) {
+        if(ready && shake.checked && hasWindowFocus() && dialog?.isShowing!=true &&
+            !calculating && toss==null && !die.isPressed && !button.isPressed && !shake.isPressed && !toggle.isPressed &&
+            controls.none{it.isPressed})roll(true)
+    }
     private val minus=Adjust(host,-1)
     private val plus=Adjust(host,1)
     private val qty=Adjust(host,0)
@@ -125,6 +136,8 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         maxLines=2
 
     }
+    private val details=ResultLink(host).apply{visibility=GONE}
+    private val meter=ShareBar(host).apply{visibility=GONE}
     private val tally=text("합계",Typeface.create("sans-serif-medium",Typeface.NORMAL))
     private var pad=Rect()
     private var span=3.45f
@@ -144,7 +157,14 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         clipChildren=false
         setWillNotDraw(false)
         setBackgroundColor(Palette(theme.value).bg)
-        (listOf(surface,title,die,tally,number,hint,button,toggle)+controls).forEach {addView(it)}
+        (listOf(surface,title,die,tally,number,hint,details,meter,button,toggle,shake)+controls).forEach {addView(it)}
+        shake.visibility=if(sensor.supported)VISIBLE else GONE
+        shake.setOnClickListener {
+            shake.checked=!shake.checked
+            prefs.edit().putBoolean("shake",shake.checked).apply()
+            syncSensor()
+            requestLayout()
+        }
         toggle.setOnClickListener {
             val to=1f-theme.target
             prefs.edit().putBoolean("light",to>0f).apply()
@@ -158,7 +178,10 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
                 refresh()
             }
         }
-        button.setOnClickListener { roll(false) }
+        button.setOnClickListener { if(calculating)cancelBatch() else roll(false) }
+        details.setOnClickListener {
+            summary?.let { dialog=showBreakdown(Palette(theme.value),it) }
+        }
         die.setOnClickListener { roll(true) }
         die.onSwipe={ delta->if(count>9&&toss==null)showPage(page+delta) }
         die.canSwipe={count>9&&toss==null}
@@ -193,7 +216,8 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         page=0L
         prefs.edit().putLong("count",n).apply()
         batch=null
-        sum=null
+        summary=null
+        wasCancelled=false
         recover()
     }
     private fun showPage(newPage:Long) {
@@ -215,7 +239,7 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         val last=page*9+length
         val text=fmt(count)
         val active=toss==null
-        qty.label=if(text.length<=12)text+"개" else count.toString()+"개"
+        qty.label=text+"개"
         qty.contentDescription="주사위 "+text+"개, 개수 직접 입력"
         range.label=when {first==last -> fmt(first)+"번"; last<100000000L -> fmt(first)+" – "+fmt(last); else -> fmt(first)+"번부터"}
         range.contentDescription=fmt(first)+"번부터 "+fmt(last)+"번, 번호로 이동"
@@ -227,8 +251,30 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         minus.isEnabled=active&&count>1
         for(v in listOf(back,range,next))v.visibility=if(count>9)VISIBLE else GONE
         tally.visibility=if(count>1)VISIBLE else GONE
+        die.isEnabled=active&&!calculating
+        button.cancelMode=calculating
+        button.isEnabled=active||calculating
+        tally.text=when{
+            calculating -> "합계 계산 중"
+            !active && count>ASYNC_THRESHOLD -> "계산 완료"
+            wasCancelled -> "계산 취소됨"
+            batch==null -> "굴리기 전"
+            else -> "합계"
+        }
+        val showDetails=active && summary!=null && count>1
+        val showProgress=calculating
+        details.visibility=if(showDetails)VISIBLE else GONE
+        hint.visibility=if(showDetails||showProgress||!active)INVISIBLE else VISIBLE
+        meter.visibility=if(showProgress)VISIBLE else GONE
+        if(showDetails){
+            val six=fmt(summary!!.hits[5])
+            details.sixes=six+"회"
+            details.contentDescription="6이 나온 횟수 "+six+"회, 전체 눈별 횟수 보기"
+            details.invalidate()
+        }
         val values=batch?.faces(page)?.joinToString(", ")
         die.contentDescription=when {
+            calculating -> "합계 계산 중 "+progress
             !active -> "주사위 굴리는 중"
             batch==null -> "첫 굴림 전, 주사위 "+text+"개 굴리기"
             count==1L -> "주사위 결과 "+values+", 다시 굴리기"
@@ -236,42 +282,62 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         }
         controls.forEach{it.invalidate()}
     }
+    private fun cancelBatch() {
+        if(!calculating)return
+        abort.set(true)
+        toss=null
+        batch=null
+        summary=null
+        wasCancelled=true
+        processed=0
+        die.isEnabled=true
+        button.isEnabled=true
+        recover()
+        die.announceForAccessibility("계산을 취소했습니다")
+    }
     private fun beginSum(){
         val current=batch?:return
-        if(sum!=null)return
+        if(summary!=null)return
         abort.set(true)
         val token=java.util.concurrent.atomic.AtomicBoolean(false)
         abort=token
-        progress="계산 중"
-        if(count<=2048){sum=current.sum(token){};return}
-        kotlin.concurrent.thread(name="Tumblo total",isDaemon=true) {
+        if(count<=ASYNC_THRESHOLD){summary=current.aggregate(token){};return}
+        kotlin.concurrent.thread(name="Tumblo tally",isDaemon=true){
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            val value=current.sum(token){s->post{
-                if(!token.get()){progress=s;refresh()}
-            }}
-            if(value!=null)post {
-                if(!token.get()){
-                    sum=value
+            val result=current.aggregate(token){done->post{
+                if(!token.get() && batch===current){
+                    processed=done
+                    progress=(done.toDouble()*100/count).toInt().coerceIn(0,99).toString()+"%"
                     describe()
                     refresh()
-                    if(toss==null)die.announceForAccessibility("주사위 합계 "+value)
+                }
+            }}
+            if(result!=null)post{
+                if(!token.get() && batch===current){
+                    summary=result
+                    describe()
+                    refresh()
+                    if(toss==null)die.announceForAccessibility("주사위 합계 "+result.formatted)
                 }
             }
         }
     }
     private fun roll(byDie:Boolean) {
-        if(!ready||toss!=null)return
+        if(!ready||toss!=null||calculating)return
         previous=batch!=null
         previousGold=previous&&poses.any {it.face()==6}
         start=SystemClock.uptimeMillis()
         val current=Batch(count,bank.seed())
         batch=current
-        sum=null
+        summary=null
+        wasCancelled=false
+        progress="0%"
+        processed=0L
         beginSum()
         val faces=current.faces(page)
         toss=poses.mapIndexed{i,pose->bank.roll(pose,faces[i])}
         die.isEnabled=false
-        button.isEnabled=false
+        button.isEnabled=calculating
         val fx=if(byDie)diePush else rollPush
         if(fx.value<.85f)fx.value=.85f
         fx.to(0f,128)
@@ -307,9 +373,16 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         }
         if(lastInk!=light){
             setBackgroundColor(colors.bg)
-            title.setTextColor(colors.secondary)
+            title.setTextColor(blend(colors.secondary,colors.fg,light))
             hint.setTextColor(colors.secondary)
             tally.setTextColor(colors.secondary)
+            details.ink=colors
+            details.invalidate()
+            meter.color=colors.accent
+            meter.track=blend(colors.bg,colors.secondary,.22f)
+            meter.invalidate()
+            shake.ink=colors
+            shake.invalidate()
             die.ink=colors
             controls.forEach{it.ink=colors;it.invalidate()}
             invalidate()
@@ -331,17 +404,21 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
             path.sample(((dt-delay)/900f).coerceIn(0f,1f))
         }?:poses.map{Shot(it)}
         val value=if(batch==null)"-" else sum?:progress
-        if(act==null&&number.text.toString()!=value){
+        if(calculating){
+            meter.fraction=(processed.toDouble()/count).toFloat()
+            meter.invalidate()
+        }
+        if((act==null||calculating)&&number.text.toString()!=value){
             number.text=value
             resizeResult()
         }
         number.setTextColor(blend(colors.fg,colors.gold,if(count==1L)amber else 0f))
-        number.alpha=arrive
+        number.alpha=if(calculating)1f else arrive
         number.scaleX=.8f+.2f*arrive
         number.scaleY=number.scaleX
         val scene=Scene(shots,light,colors.bg,idle,amber,halo,diePush.value,span)
         if(lastDie!=scene){surface.present(scene);lastDie=scene}
-        val blocked=if(act==null)step(100f-elapsed,0f,100f) else step(dt,0f,90f)
+        val blocked=if(calculating)0f else if(act==null)step(100f-elapsed,0f,100f) else step(dt,0f,90f)
         val amount=light+rollPush.value*3f+blocked*5f+halo*7f
         if(amount!=lastButton){
             button.ink=colors
@@ -362,17 +439,25 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
     private fun resizeResult(){
         if(available<=0f)return
         val p=Paint(number.paint)
-        p.textSize=if(sum==null&&batch!=null)cap*.46f else cap
+        p.textSize=if(calculating)cap*.76f else cap
         val width=p.measureText(number.text.toString())
         val px=p.textSize*min(1f,available/width.coerceAtLeast(1f))
         if(abs(px-number.textSize)>.1f)number.setTextSize(TypedValue.COMPLEX_UNIT_PX,px)
     }
     fun save(b:Bundle){
         batch?.let {b.putLong("seed",it.seed)}
-        b.putString("sum",sum)
+        summary?.let{b.putLongArray("hits",it.hits)}
         b.putLong("page",page)
     }
+    private fun syncSensor(){
+        sensor.listen(ready && hasWindowFocus() && shake.checked)
+    }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean){
+        super.onWindowFocusChanged(hasWindowFocus)
+        syncSensor()
+    }
     fun pause(){
+        sensor.listen(false)
         ready=false
         abort.set(true)
         removeCallbacks(tick)
@@ -381,14 +466,16 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         surface.onPause()
     }
     override fun onDetachedFromWindow() {
+        sensor.listen(false)
         dialog?.dismiss()
         abort.set(true)
         super.onDetachedFromWindow()
     }
     fun resume(){
         ready=true
+        syncSensor()
         surface.onResume()
-        if(batch!=null&&sum==null)beginSum()
+        if(calculating)beginSum()
         lastDie=null
         paintFrame()
     }
@@ -399,11 +486,15 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
     override fun onDraw(c:Canvas){
         val p=qty.ink
         draw.style=Paint.Style.FILL
-        draw.color=blend(p.bg,p.shadow,.31f)
+        draw.color=blend(blend(p.bg,p.shadow,.31f),0xffe6eef7.toInt(),p.light)
         c.drawRoundRect(pocket,pocket.height()/2,pocket.height()/2,draw)
-        draw.color=blend(p.bg,p.fg,.133f)
+        if(p.light>0f){
+            draw.color=blend(draw.color,Color.WHITE,p.light)
+            c.drawRoundRect(minus.right.toFloat(),pocket.top+dp*3,plus.left.toFloat(),pocket.bottom-dp*3,17f*dp,17f*dp,draw)
+        }
+        draw.color=blend(p.bg,p.fg,.133f*(1f-p.light))
         val y=pocket.centerY()
-        for(x in listOf(minus.right,plus.left))c.drawRect(x-.5f*dp,y-8*dp,x+.5f*dp,y+8*dp,draw)
+        if(p.light<.99f)for(x in listOf(minus.right,plus.left))c.drawRect(x-.5f*dp,y-8*dp,x+.5f*dp,y+8*dp,draw)
     }
     override fun onLayout(changed:Boolean,l:Int,t:Int,r:Int,b:Int){
         val w=(width-pad.left-pad.right)/dp
@@ -411,11 +502,12 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         if(w<1||h<1)return
         val wide=w>=600f||w>h
         val compact=h<620f
-        val header=if(compact)27f else 38f
+        val header=if(wide)min(98f,max(26f,h*.107f)) else if(compact)27f else 38f
         val headerH=header+23f
-        val lhs=if(wide)w*.25f-(if(compact)12f else 0f) else w*.5f
-        val rhs=if(wide)w*.75f else w*.5f
-        val col=if(wide)w*.5f else w
+        val groupWidth=if(wide)min(w-20f, min(854f,max(590f,h*1.86f))) else w
+        val col=groupWidth/(if(wide)2 else 1)
+        val lhs=if(wide)w/2-col*.5f else w*.5f
+        val rhs=if(wide)w/2+col*.5f else w*.5f
         val tiny=wide&&h<354f
         val bodyW=col-(if(tiny)20f else 36f)
         val btnH=if(tiny)50f else max(64f,min(82f,sp(18f)/dp*1.6f+20f))
@@ -427,25 +519,29 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         label(title,20f,if(compact)21f else 26f)
         label(hint,14f,min(if(compact)18f else 23f,bodyW/7.8f))
         label(tally,12f,15f)
-        val breaks=hint.paint.measureText("버튼이나 주사위를 눌러 굴리세요")>bodyW*dp
-        val copy=if(breaks)"버튼이나 주사위를\n눌러 굴리세요" else "버튼이나 주사위를 눌러 굴리세요"
+        val shakeOn=sensor.supported && shake.checked
+        val prompt=if(shakeOn)"흔들거나 눌러서 굴리세요" else "버튼이나 주사위를 눌러 굴리세요"
+        val breaks=hint.paint.measureText(prompt)>bodyW*dp
+        val copy=if(!breaks)prompt else if(shakeOn)"흔들거나 눌러서\n굴리세요" else "버튼이나 주사위를\n눌러 굴리세요"
         if(hint.text.toString()!=copy)hint.text=copy
         val hintH=hint.lineHeight/dp*(if(breaks)2 else 1)+4f
         cap=min(sp(48f),d(if(tiny)35f else if(compact)48f else 64f).toFloat())
         available=d(bodyW-6f).toFloat()
         resizeResult()
         val numH=cap*1.25f/dp+1f
-        val hintGap=if(compact)4f else 9f
+        val hintGap=if(compact)5f else 10f
         val tallyH=if(count>1)20f else 0f
         val stack=numH+hintGap+hintH
-        val controlGap=if(tiny)8f else if(compact)14f else 21f
-        val stageTop=if(wide&&compact){if(count>9)60f else 10f}else headerH+(if(count>9)48f else 0f)
+        val inner=max(0f,h-headerH-stack-tallyH-48f-btnH)
+        val controlGap=if(wide)(inner/4).coerceIn(6f,44f) else if(compact)14f else 21f
+        val stageTop=if(wide){if(count>9)51f else 0f}else headerH+(if(count>9)48f else 0f)
         val bottomPad=if(compact)12f else 24f
-        val btnY=if(wide)min(h-bottomPad-btnH/2,h*.50f+(stack+2*controlGap+48f+btnH)/2-btnH/2+16f) else h-bottomPad-btnH/2
+        val wideTop=headerH+max(2f,(inner-2*controlGap)/2)
+        val btnY=if(wide)min(h-8f-btnH/2,wideTop+tallyH+stack+2*controlGap+48f+btnH/2) else h-bottomPad-btnH/2
         val qtyY=btnY-btnH/2-controlGap-24f
-        val gap=if(compact)10f else 29f
+        val gap=if(compact)10f else 27f
         val maxBody=qtyY-24f-controlGap-stack-gap-tallyH-stageTop
-        val stageLimit=if(wide) min(col-(if(compact)42f else 10f),h-stageTop-10f) else min(w-6f,max(94f,maxBody)*1.66f)
+        val stageLimit=if(wide) min(col-4f,h-stageTop-2f) else min(w-6f,max(94f,maxBody)*1.66f)
         val side=min(200f,if(wide)stageLimit*.604f else min(stageLimit*.595f,maxBody)).coerceAtLeast(54f)
         val stage=if(length==1) min(stageLimit,side*1.78f) else min(stageLimit,396f)
         span=(stage*2/side).coerceAtLeast(3.24f)
@@ -467,19 +563,23 @@ internal class Table(private val host:MainActivity, state:Bundle?):ViewGroup(hos
         val tex=d(canvasSize).coerceIn(2,840)
         if(lastFixed!=tex){surface.holder.setFixedSize(tex,tex);lastFixed=tex}
         place(surface,lhs,cy,canvasSize,canvasSize)
-        place(title,w/2,header,min(175f,w-104f),44f)
+        place(title,rhs,header,min(152f,col-98f),44f)
         title.visibility=VISIBLE
-        place(toggle,w-40f,header,48f,48f)
+        place(shake,if(wide)rhs-min(col/2-27f,btnW/2-16f) else 40f,header,48f,48f)
+        place(toggle,if(wide)rhs+min(col/2-27f,btnW/2-16f) else w-40f,header,48f,48f)
         place(die,lhs,cy,if(length==1)side else canvasSize*.91f,max(48f,actual))
         place(tally,rhs,resultY-numH/2-10f,bodyW,20f)
         place(number,rhs,resultY,bodyW,numH)
-        place(hint,rhs,resultY+numH/2+hintGap+hintH/2,bodyW,hintH)
+        val infoY=resultY+numH/2+hintGap+hintH/2
+        place(hint,rhs,infoY,bodyW,hintH)
+        place(details,rhs,min(infoY,qtyY-48f),min(bodyW,308f),48f)
+        place(meter,rhs,infoY,min(236f,bodyW-24f),5f)
         val qWidth=(if(count<1000)78f else if(count<1000000)102f else 206f).coerceAtMost(col-108f)
         place(minus,rhs-qWidth/2-24f,qtyY,48f,48f)
         place(qty,rhs,qtyY,qWidth,48f)
         place(plus,rhs+qWidth/2+24f,qtyY,48f,48f)
         pocket.set(minus.left.toFloat(),minus.top.toFloat(),plus.right.toFloat(),plus.bottom.toFloat())
-        val pageW=min(col-(if(wide&&compact)174f else 108f),if(count<=9999)124f else 188f).coerceAtLeast(60f)
+        val pageW=min(col-108f,if(count<=9999)124f else 188f).coerceAtLeast(60f)
         place(back,lhs-pageW/2-24f,stageTop-24f,48f,48f)
         place(range,lhs,stageTop-24f,pageW,48f)
         place(next,lhs+pageW/2+24f,stageTop-24f,48f,48f)
