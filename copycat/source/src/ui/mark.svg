@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="glass" x2=".8" y2="1"><stop stop-color="#8af9ff"/><stop offset=".36" stop-color="#478fff"/><stop offset=".76" stop-color="#6354ff"/><stop offset="1" stop-color="#aa81ff"/></linearGradient>
+<linearGradient id="shine" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#caedff"/></linearGradient>
+</defs>
+<rect x="3" y="3" width="94" height="94" rx="27" fill="url(#glass)" stroke="#a2caff" stroke-width="2"/>
+<path d="M6 50V30Q6 6 30 6H69Q90 6 94 25Q41 20 6 65" fill="#ffffff" opacity=".17"/>
+<path d="M24 49V29Q24 24 29 27L42 36Q50 34 58 36L71 27Q76 24 76 29V49Q86 75 50 76Q14 75 24 49Z" fill="#3536a5" opacity=".32" transform="translate(0 5)"/>
+<path d="M24 49V29Q24 24 29 27L42 36Q50 34 58 36L71 27Q76 24 76 29V49Q86 75 50 76Q14 75 24 49Z" fill="url(#shine)" stroke="#fff" stroke-width="2"/>
+<path d="M39 53V58M61 53V58" stroke="#414ad0" stroke-linecap="round" stroke-width="6"/>
+<path d="M46 61 Q50 59 54 61 Q50 69 46 61" fill="#414ad0"/></svg>

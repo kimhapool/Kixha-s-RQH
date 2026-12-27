@@ -1,0 +1,360 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using Microsoft.Win32.SafeHandles;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using static Copycat.Paths;
+
+namespace Copycat;
+record Request(string[] Sources,string Target,bool Move,string Conflict="keep",bool Verify=false,string Mode="auto",int Limit=0);
+record Report(string Id,string Name,string Target,bool Move,string State,long Total,long Bytes,int Files,int Done,int Skipped,int Failed,string[] Errors,string Current,int Workers,string Route,double Rate,double Elapsed,bool Paused,string Date,bool Checked);
+sealed class Transfer(Request request)
+{
+    record Entry(string Src,string Dst,long Size,bool Replace,bool Rename);
+    readonly List<Entry> plan=[];
+    readonly HashSet<string> noStreams=new(Names);
+    readonly List<(string Source,string Dest,DateTime Date,bool Fresh)> folders=[];
+    readonly HashSet<string> reserved=new(Names);
+    readonly ConcurrentQueue<string> errors=new();
+    readonly ManualResetEventSlim gate=new(true);
+    readonly CancellationTokenSource cancel=new();
+    readonly Stopwatch timer=new();
+    readonly object sync=new();
+    readonly string date=DateTime.Now.ToString("yyyy.MM.dd HH:mm");
+    public readonly string Id=Guid.NewGuid().ToString("N");
+    public readonly Request Input=request;
+    volatile string state="대기 중", current="",route="";
+    volatile int workers=1;
+    int count,done,skipped,failed,maximum=1;
+    long bytes,total,lastBytes,limited;
+    double lastTime,rate;
+    bool verify;
+    int lanes;
+    public bool Finished=>state is "완료" or "오류" or "취소됨" or "일부 건너뜀";
+    public void Pause(bool pause){
+        lock(sync){
+            if(Finished||cancel.IsCancellationRequested)return;
+            if(pause){gate.Reset();timer.Stop();}
+            else {gate.Set(); if(state!="대기 중")timer.Start();}
+        }
+    }
+    public void Cancel(){
+        lock(sync){
+            cancel.Cancel();gate.Set();
+            if(state=="대기 중")state="취소됨";
+        }
+    }
+    void Checkpoint(){
+        cancel.Token.ThrowIfCancellationRequested();
+        if(!gate.IsSet)gate.Wait(cancel.Token);
+    }
+    public Report Snapshot(){
+        lock(sync){
+            double now=timer.Elapsed.TotalSeconds;
+            long b=Interlocked.Read(ref bytes);
+            if(now-lastTime>=.35){
+                double speed=Math.Max(0,b-lastBytes)/(now-lastTime);
+                rate=rate==0?speed:rate*.4+speed*.6;
+                lastBytes=b;lastTime=now;
+            }
+            return new(Id,Path.GetFileName(Input.Sources[0])+(Input.Sources.Length>1?$" 외 {Input.Sources.Length-1}개":""),Input.Target,Input.Move,
+                state,total,b,count,done,skipped,failed,errors.ToArray(),current,workers,route,Finished?b/Math.Max(.001,now):gate.IsSet?rate:0,now,!gate.IsSet,date,verify);
+        }
+    }
+    void Error(string path,Exception e){
+        if(Interlocked.Increment(ref failed)<=40)errors.Enqueue(path+" · "+e.Message);
+    }
+    public void Run(){
+        lock(sync){ if(Finished)return;state="분석 중";if(gate.IsSet)timer.Start(); }
+        try {
+            Prepare(); Checkpoint(); state=Input.Move?"이동 중":"복사 중";
+            foreach(var f in folders){Checkpoint();Directory.CreateDirectory(f.Dest);}
+            Execute();
+            for(int i=folders.Count-1;i>=0;i--){
+                Checkpoint(); var f=folders[i];
+                try{
+                    if(f.Fresh)Directory.SetLastWriteTimeUtc(f.Dest,f.Date);
+                    if(Input.Move&&!Directory.EnumerateFileSystemEntries(f.Source).Any())Directory.Delete(f.Source,false);
+                }catch(Exception e){Error(f.Source,e);}
+            }
+        }
+        catch(OperationCanceledException){}
+        catch(Exception e){Error(current,e);}
+        finally{
+            lock(sync){
+                timer.Stop();gate.Set();current="";
+                state=cancel.IsCancellationRequested?"취소됨":failed>0?"오류":skipped>0?"일부 건너뜀":"완료";
+            }
+        }
+    }
+    void Prepare(){
+        Checkpoint();
+        string target=Full(Input.Target);
+        if(!Directory.Exists(target))throw new IOException("대상 폴더를 찾을 수 없습니다.");
+        Check(target);
+        string[] roots=Input.Sources.Select(Full).Distinct(Names).OrderBy(x=>x.Length).ToArray();
+        var names=new HashSet<string>(roots,Names);
+        var outputRoots=new HashSet<string>(Names);
+        foreach(string original in roots){
+            string path=original;
+            string? parent=Path.GetDirectoryName(path);
+            while(parent!=null){
+                if(Names.Equals(parent,target)){outputRoots.Add(path);break;}
+                path=parent;parent=Path.GetDirectoryName(parent);
+            }
+        }
+        var drives=new Dictionary<string,Device>(Names);
+        var dest=Device.Read(target);
+        bool slow=dest.Slow;
+        List<string> top=[];
+        foreach(string src in roots){
+            Checkpoint(); current=src;
+            if(Path.GetDirectoryName(src)==null)throw new IOException("드라이브 전체는 선택할 수 없습니다.");
+            bool nested=false;
+            for(string? p=Path.GetDirectoryName(src);p!=null;p=Path.GetDirectoryName(p))if(names.Contains(p)){nested=true;break;}
+            if(nested)continue;
+            Check(src);
+            if(Inside(target,src))throw new IOException("원본 내부로 전송할 수 없습니다.");
+            var root=Path.GetPathRoot(src)!;
+            if(!drives.ContainsKey(root))drives[root]=Device.Read(src);
+            if(drives[root].Format is "FAT" or "FAT32" or "exFAT")noStreams.Add(root);
+            top.Add(src);
+        }
+        slow|=drives.Values.Any(d=>d.Slow);
+        route=string.Join(" + ",drives.Values.Select(d=>d.Type).Distinct())+" → "+dest.Type;
+        long needed=0;
+        foreach(string src in top){
+            string output=Path.Combine(target,Path.GetFileName(src));
+            if(Names.Equals(src,output)&&(Input.Move||Input.Conflict!="keep"))throw new IOException("원본과 대상이 같습니다.");
+            if(!Names.Equals(src,output)&&outputRoots.Contains(output))throw new IOException("대상에 다른 원본이 포함되어 있습니다.");
+            bool local=Names.Equals(Path.GetPathRoot(src),dest.Root)&&!dest.Root.StartsWith(@"\\");
+            Scan(src,output,local,dest,ref needed);
+        }
+        if(dest.Free>=0&&needed>dest.Free)throw new IOException($"공간이 부족합니다. 추가 {(needed-dest.Free)/1048576d:N1} MB 필요");
+        verify=(Input.Verify||Input.Move)&&plan.Any(e=>!e.Rename);
+        count=plan.Count;
+        long ram=GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        int cores=Environment.ProcessorCount;
+        bool big=plan.Count>0&&total/plan.Count>8*1024*1024;
+        maximum=Math.Clamp(Math.Min(cores,(int)(ram/(512L<<20))),1,slow?2:big?3:12);
+        if(Input.Mode=="quiet")maximum=1;
+        if(Input.Mode=="max"&&!slow&&!big)maximum=Math.Min(12,cores);
+        maximum=Math.Min(maximum,Math.Max(count,1));
+        workers=Input.Mode=="max"?maximum:slow?1:Math.Min(maximum,big?2:12);
+        // 단일 대용량 NVMe 전송만 구간 병렬화한다. USB는 순차 전송을 유지한다.
+        if(count==1&&(Input.Mode=="max"||!drives.ContainsKey(dest.Root))&&!slow&&dest.Type=="NVMe"&&drives.Values.All(d=>d.Type=="NVMe")&&
+           Input.Mode!="quiet"&&Input.Limit==0&&cores>=4&&ram>=(4L<<30)&&plan[0].Size>=(128L<<20))
+            lanes=cores>=8&&ram>=(8L<<30)?4:2;
+        if(count>1)plan.Sort((a,b)=>b.Size.CompareTo(a.Size));
+    }
+    void Scan(string src,string dst,bool local,Device dest,ref long needed,FileSystemInfo? info=null,bool fresh=false){
+        Checkpoint();
+        var attr=info?.Attributes??File.GetAttributes(src);
+        if(attr.HasFlag(FileAttributes.ReparsePoint))throw new IOException("연결 항목은 복사하지 않습니다. "+src);
+        bool dir=attr.HasFlag(FileAttributes.Directory);
+        bool exists=!fresh&&Exists(dst),dup=reserved.Contains(dst);
+        if(exists||dup){
+            if(Input.Conflict=="skip"){skipped++;return;}
+            if(Input.Conflict=="keep"){dst=Unique(dst,dir,reserved);exists=false;}
+            else{
+                if(dup||Names.Equals(src,dst)||dir!=Directory.Exists(dst))throw new IOException("이름 충돌 · "+dst);
+                Check(dst);
+            }
+        }
+        reserved.Add(dst);
+        bool rename=Input.Move&&local;
+        if(dir&&(!rename||exists)){
+            folders.Add((src,dst,Directory.GetLastWriteTimeUtc(src),!exists));
+            foreach(var child in new DirectoryInfo(src).EnumerateFileSystemInfos()){
+                Scan(child.FullName,Path.Combine(dst,child.Name),local,dest,ref needed,child,!exists);
+            }
+        }else{
+            long size=dir?0:(info as FileInfo??new FileInfo(src)).Length;
+            if(!rename){
+                if(dest.Format=="FAT32"&&size>=4294967296L)throw new IOException("FAT32는 파일당 4 GB 미만만 지원합니다. "+src);
+                if(attr.HasFlag(FileAttributes.Encrypted))throw new IOException("암호화된 파일은 전송하지 않습니다. "+src);
+                needed+=size;total+=size;
+            }
+            plan.Add(new(src,dst,size,exists,rename));
+            count=plan.Count;
+        }
+    }
+    void Execute(){
+        int next=-1;
+        double sample=timer.Elapsed.TotalSeconds,previous=0;
+        long before=0;
+        int priorDone=0,direction=1;
+        void Tune(){
+            if(Input.Mode!="auto"||maximum<=1)return;
+            lock(sync){
+                double now=timer.Elapsed.TotalSeconds;
+                if(now-sample<.75)return;
+                long n=Interlocked.Read(ref bytes);
+                double throughput=(n-before+65536d*(done-priorDone))/(now-sample);
+                if(previous>0&&throughput<previous*.88)direction=-direction;
+                if(workers==maximum)direction=-1;
+                if(workers==1)direction=1;
+                if(previous==0||throughput<previous*.88||throughput>previous*1.04||workers==1)
+                    workers=Math.Clamp(workers+direction,1,maximum);
+                previous=throughput;sample=now;before=n;priorDone=done;
+            }
+        }
+        var tasks=Enumerable.Range(0,maximum).Select(i=>Task.Run(()=>{
+            while(!cancel.IsCancellationRequested&&Volatile.Read(ref next)<plan.Count-1){
+                if(i>=workers){Thread.Sleep(35);continue;}
+                int index=Interlocked.Increment(ref next);
+                if(index>=plan.Count)return;
+                var e=plan[index];
+                try{
+                    Checkpoint();current=Path.GetFileName(e.Src);
+                    if(e.Rename){
+                        if(Directory.Exists(e.Src))Directory.Move(e.Src,e.Dst);
+                        else File.Move(e.Src,e.Dst,e.Replace);
+                    }
+                    else Copy(e);
+                    Interlocked.Increment(ref done);
+                }
+                catch(OperationCanceledException){return;}
+                catch(Exception ex){Error(e.Src,ex);}
+                Tune();
+            }
+        })).ToArray();
+        Task.WaitAll(tasks);
+    }
+    delegate uint Progress(long size,long transferred,long streamSize,long streamBytes,uint stream,uint reason,IntPtr src,IntPtr dst,IntPtr data);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool CopyFileExW(string source,string dest,Progress progress,IntPtr data,IntPtr cancel,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr FindFirstStreamW(string file,int level,out StreamData data,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool FindNextStreamW(IntPtr handle,out StreamData data);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr handle);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct StreamData { public long Length; [MarshalAs(UnmanagedType.ByValTStr,SizeConst=296)] public string Name; }
+    static bool HasStreams(string path){
+        var handle=FindFirstStreamW(Native(path),0,out var data,0);
+        if(handle==-1){
+            if(Marshal.GetLastWin32Error() is 38 or 1 or 50)return false;
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        try{
+            do{
+                if(data.Name!="::$DATA")return true;
+            }while(FindNextStreamW(handle,out data));
+            if(Marshal.GetLastWin32Error()!=38)throw new Win32Exception(Marshal.GetLastWin32Error());
+            return false;
+        }finally{FindClose(handle);}
+    }
+    byte[] Hash(Stream stream){
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buf=System.Buffers.ArrayPool<byte>.Shared.Rent(256*1024);
+        try{
+            int len;
+            while((len=stream.Read(buf))>0){Checkpoint();hash.AppendData(buf,0,len);}
+            return hash.GetHashAndReset();
+        }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buf);}
+    }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr attr,uint mode,uint flags,IntPtr template);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle file,int kind,ref byte data,uint length);
+    static FileStream OpenGuard(string path,bool move){
+        if(!move)return File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        var h=CreateFileW(Native(path),0x80010000,1,0,3,0x08000000,0);
+        if(h.IsInvalid)throw new Win32Exception(Marshal.GetLastWin32Error());
+        return new FileStream(h,FileAccess.Read,65536);
+    }
+    void Copy(Entry e){
+        bool check=Input.Move||Input.Verify;
+        // 새 소형 파일은 Windows의 덮어쓰기 금지 복사를 한 번만 호출한다.
+        if(!check&&!e.Replace&&Input.Limit==0&&e.Size<=524288){
+            File.Copy(e.Src,e.Dst,false);
+            Interlocked.Add(ref bytes,e.Size);
+            return;
+        }
+        string tmp=Path.Combine(Path.GetDirectoryName(e.Dst)!,".copycat-"+Guid.NewGuid().ToString("N")+".part");
+        long progress=0;
+        uint Callback(long size,long transferred,long a,long b,uint c,uint d,IntPtr f,IntPtr g,IntPtr h){
+            try{
+                Checkpoint();
+                long delta=Math.Min(transferred,e.Size)-progress;
+                if(delta>0){
+                    progress+=delta;Interlocked.Add(ref bytes,delta);
+                    if(Input.Limit>0){
+                        double deadline=Interlocked.Add(ref limited,delta)/(1048576d*Input.Limit);
+                        while(timer.Elapsed.TotalSeconds<deadline){Checkpoint();Thread.Sleep(10);}
+                    }
+                }
+                return 0;
+            }catch{return 1;}
+        }
+        bool owned=false;
+        try{
+            using(var guard=check?OpenGuard(e.Src,Input.Move):null){
+                bool streams=(Input.Move||lanes>1)&&!noStreams.Contains(Path.GetPathRoot(e.Src)!)&&HasStreams(e.Src);
+                if(Input.Move&&streams)throw new IOException("추가 데이터 스트림이 있어 원본을 보존합니다. 먼저 복사하세요.");
+                if(lanes>1&&!streams&&File.GetAttributes(e.Src) is FileAttributes.Normal or FileAttributes.Archive){
+                    using var src=File.OpenHandle(e.Src,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,FileOptions.Asynchronous);
+                    if(RandomAccess.GetLength(src)!=e.Size)throw new IOException("원본 크기가 변경되었습니다.");
+                    using(var dst=File.OpenHandle(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,FileOptions.Asynchronous,e.Size)){
+                        owned=true;RandomAccess.SetLength(dst,e.Size);
+                        const int chunk=2*1024*1024;
+                        workers=lanes;
+                        long tail=-chunk;
+                        Parallel.For(0,lanes,new ParallelOptions{CancellationToken=cancel.Token},i=>{
+                            byte[] buffer=System.Buffers.ArrayPool<byte>.Shared.Rent(chunk);
+                            try{
+                                while(true){
+                                    Checkpoint();long pos=Interlocked.Add(ref tail,chunk);
+                                    if(pos>=e.Size)break;
+                                    int size=(int)Math.Min(chunk,e.Size-pos),read=0;
+                                    while(read<size){
+                                        int n=RandomAccess.Read(src,buffer.AsSpan(read,size-read),pos+read);
+                                        if(n==0)throw new EndOfStreamException();read+=n;
+                                    }
+                                    RandomAccess.Write(dst,buffer.AsSpan(0,size),pos);
+                                    Interlocked.Add(ref bytes,size);
+                                }
+                            }finally{System.Buffers.ArrayPool<byte>.Shared.Return(buffer);}
+                        });
+                    }
+                    progress=e.Size;
+                    File.SetCreationTimeUtc(tmp,File.GetCreationTimeUtc(e.Src));
+                    File.SetLastWriteTimeUtc(tmp,File.GetLastWriteTimeUtc(e.Src));
+                    File.SetAttributes(tmp,File.GetAttributes(e.Src));
+                }else
+                if(!CopyFileExW(Native(e.Src),Native(tmp),Callback,0,0,1)){
+                    int err=Marshal.GetLastWin32Error();owned=err is not (80 or 183);
+                    Checkpoint();throw new Win32Exception(err);
+                }
+                owned=true;Checkpoint();
+                if(new FileInfo(tmp).Length!=e.Size)throw new IOException("파일 크기가 변경되었습니다.");
+                Interlocked.Add(ref bytes,e.Size-progress);
+                if(check){
+                    using var output=File.OpenRead(tmp);
+                    byte[] srcHash=[],dstHash=[];
+                    if(Input.Move&&e.Size>=(8L<<20)&&Environment.ProcessorCount>=4){
+                        Parallel.Invoke(()=>srcHash=Hash(guard!),()=>dstHash=Hash(output));
+                    }else{srcHash=Hash(guard!);dstHash=Hash(output);}
+                    if(!srcHash.SequenceEqual(dstHash))throw new IOException("SHA-256 불일치");
+                }
+                Checkpoint();File.Move(tmp,e.Dst,e.Replace);owned=false;
+                if(Input.Move){
+                    // 검증한 원본 핸들에만 삭제를 예약한다.
+                    byte remove=1;
+                    if(!SetFileInformationByHandle(guard!.SafeFileHandle,4,ref remove,1))
+                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+            }
+        }
+        finally{
+            if(owned&&File.Exists(tmp)){
+                File.SetAttributes(tmp,FileAttributes.Normal);File.Delete(tmp);
+            }
+        }
+    }
+}
+
+
+

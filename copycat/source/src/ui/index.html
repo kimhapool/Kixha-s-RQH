@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-ccMain'; style-src 'unsafe-inline'">
+<style>%CSS%</style></head>
+<body>
+<aside id="rail">
+<div class="brand"><img id="logo" src="data:image/svg+xml;base64,%LOGO%">Copycat</div>
+<div class="grow scroll" id="places"></div>
+<footer><button id="activity" data-i="ArrowRightLeft">전송 내역<span id="badge"></span></button>
+<button id="settings" data-i="Settings">설정</button></footer></aside>
+<main>
+<header><div class="navgroup"><button id="back" title="뒤로  Alt+←" data-i="ChevronLeft"></button><button id="forward" title="앞으로  Alt+→" data-i="ChevronRight"></button><button id="up" title="상위 폴더  Alt+↑" data-i="ArrowUp"></button></div>
+<div class="grow" id="crumbs"></div>
+<label class="search"><i data-i="Search"></i><input id="search" placeholder="현재 폴더 검색" type="search" aria-label="검색"></label>
+<div class="win"><button data-i="Minus" title="최소화" id="min"></button><button data-i="Square" title="최대화 / 복원" id="max"></button><button data-i="X" title="닫기" id="close"></button></div>
+</header>
+<section class="glass" id="surface">
+<div class="toolbar"><h1 id="title"></h1><span class="muted" id="count"></span>
+<button id="pin" data-i="Star" title="즐겨찾기"></button><div class="grow"></div>
+<button id="new" data-i="FolderPlus" title="새 폴더  Ctrl+Shift+N"></button>
+<button id="refresh" data-i="RefreshCw" title="새로 고침  F5"></button>
+<button id="sort" data-i="ArrowUpDown" title="정렬">정렬</button>
+<div class="segment"><button id="grid" data-i="LayoutGrid" title="아이콘 보기"></button><button id="list" data-i="List" title="목록 보기"></button></div></div>
+<div id="columns"></div>
+<div class="grow scroll" tabindex="0" id="files" aria-label="파일 목록"><div id="items"></div></div>
+<div class="bottom"><div class="selectgroup"><button id="select" data-i="CheckSquare" title="전체 선택  Ctrl+A"></button><span id="selection"></span></div>
+<div class="grow"></div><button id="speed" data-i="Zap"></button>
+<div class="actiongroup"><button id="copy" class="primary" data-i="Copy">복사</button><button id="move" class="secondary" data-i="FolderInput">이동</button></div></div>
+</section></main>
+<div id="drop">여기에 놓아 전송</div><dialog id="dialog"></dialog><div id="menu"></div><div id="toast" role="status"></div>
+<script nonce="ccMain">%JS%</script></body></html>

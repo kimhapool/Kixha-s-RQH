@@ -9,6 +9,7 @@ Windows apps, Android apps, game editing tools, patches, and Android APKS files,
 | [Jam Bus](./jam-bus/) | Original and modified Jam Bus 41.0 APKS files |
 | [ROUNDS Card Editor](./rounds-card-editor/) | Windows mod for Old ROUNDS, C# source and seven example card packs |
 | [Sidewire](./sidewire/) | Radmin VPN file transfer for Windows, auto-updating MSI and portable EXE, source |
+| [Copycat](./copycat/) | Adaptive file copy and move for Windows, auto-updating MSI and C# source |
 | [Cadence](./cadence/) | Windows ADOFAI chart practice app, optional game clock plugin and C# source |
 | [Morphy](./morphy/) | Windows file converter with HWP and HWPX support, MSI package and C# source |
 | [YTN Radio](./ytn-radio/) | Android live radio player, Android Auto media service, signed APK and source |
