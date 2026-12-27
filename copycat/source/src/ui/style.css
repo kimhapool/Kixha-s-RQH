@@ -210,3 +210,9 @@ body.light .navgroup,body.light .segment{background:linear-gradient(155deg,#fff,
 #files[aria-busy]{cursor:progress;opacity:.76} #files[aria-busy] .file{pointer-events:none}
 
 .danger,.danger:hover{background:#b32443;color:#fff}
+.omitted{max-height:clamp(118px,25vh,260px);margin-top:8px}
+.omitted>div{display:flex;align-items:baseline;gap:12px;padding:9px 6px;border-bottom:1px solid var(--line)}
+.omitted b{color:var(--mute);font-size:12px;flex:none;font-weight:500}
+.omitted span{overflow-wrap:anywhere;user-select:text}
+.pages{justify-content:flex-end}
+.omissions[open] summary{font-weight:600}

@@ -82,7 +82,7 @@ sealed partial class MainWindow:Form {
     [DllImport("user32.dll")]static extern bool ReleaseCapture();
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
     void Send(object o){if(!IsDisposed&&ready)core.PostWebMessageAsJson(JsonSerializer.Serialize(o,json));}
-    void Status()=>Send(new{type="queue",jobs=queue.Select(t=>t.Snapshot()).Concat(history).ToArray()});
+    void Status()=>Send(new{type="queue",jobs=queue.Select(t=>t.Snapshot()).Concat(history).Select(r=>r with {Omissions=null}).ToArray()});
     async void Pump(){
         if(pumping)return;
         pumping=true;
@@ -92,7 +92,7 @@ sealed partial class MainWindow:Form {
             queue.RemoveAt(0);history.Insert(0,t.Snapshot());
             if(history.Count>50)history.RemoveRange(50,history.Count-50);
             try{Save("history.json",history);}catch(Exception e){Send(new{type="error",error=e.Message});}
-            Status();Send(new{type="finish",job=history[0]});
+            Status();Send(new{type="finish",job=history[0] with {Omissions=null}});
         }
         pumping=false;
         if(closing)Close();else ApplyIfReady();

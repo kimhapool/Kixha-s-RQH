@@ -50,6 +50,13 @@ sealed partial class MainWindow {
                     queue.Add(new(r));Pump();Status();break;}
                 case "pause":queue.FirstOrDefault(t=>t.Id==S("key"))?.Pause(o.GetProperty("pause").GetBoolean());Status();break;
                 case "cancel":queue.FirstOrDefault(t=>t.Id==S("key"))?.Cancel();Status();break;
+                case "omissions":{
+                    var record=history.Find(r=>r.Id==S("key"));
+                    var list=record?.Omissions??[];
+                    var offset=Math.Clamp(o.GetProperty("offset").GetInt32(),0,list.Length);
+                    value=new{count=list.Length,items=list.Skip(offset).Take(50).ToArray()};
+                    break;
+                }
                 case "clear":history.Clear();Save("history.json",history);Status();break;
                 case "update":_=CheckUpdate(true);break;
                 case "min":WindowState=FormWindowState.Minimized;break;

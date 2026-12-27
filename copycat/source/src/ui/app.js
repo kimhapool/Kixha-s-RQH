@@ -55,7 +55,7 @@ const live=j=>['대기 중','분석 중','복사 중','이동 중'].includes(j.s
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.id){let r=requests.get(d.id);requests.delete(d.id);if(r)d.error?r.reject(Error(d.error)):r.resolve(d.value);return}
  if(d.type==='queue'){jobs=d.jobs;$('badge').textContent=jobs.filter(live).length||'';if(mode==='jobs')renderJobs();if(pref)updateSpeed()}
- if(d.type==='finish'){if(!dlg.open)toast(d.job.name+' · '+d.job.state);refresh();updateDrives()}
+ if(d.type==='finish'){if(!dlg.open)toast(d.job.name+' · '+d.job.state+(d.job.skipped?' ('+d.job.skipped+'개)':''));refresh();updateDrives()}
  if(d.type==='update'){updateMsg=d.message;if($('updateMsg'))$('updateMsg').textContent=d.message}
  if(d.type==='error')toast(d.error);
  if(d.type==='window')document.querySelectorAll('.edge').forEach(el=>el.hidden=d.max);
@@ -253,29 +253,54 @@ async function pick(path){
   list.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>pick(r.entries[i].path));notice();
  }catch(e){if(id===fetchId&&mode==='pick')$('picklist').textContent=e.message}
 }
+const omitPages=new Map();
+async function showOmissions(panel,key,offset=0){
+ const res=await rpc('omissions',{key,offset});
+ if(!panel.isConnected)return;
+ omitPages.set(key,offset);
+ const rows=panel.querySelector('.omitted');
+ rows.innerHTML=res.items.map(x=>`<div><b>${esc(x.reason)}</b><span>${esc(x.path)}</span></div>`).join('')||'<p>이전 버전의 기록에는 경로가 없습니다.</p>';
+ const pages=panel.querySelector('.pages');
+ pages.innerHTML=res.count>50?btn('ChevronLeft','','이전 목록')+`<small>${offset+1}–${offset+res.items.length} / ${res.count}</small>`+btn('ChevronRight','','다음 목록'):'';
+ if(res.count>50){
+  const [prev,next]=pages.querySelectorAll('button');
+  prev.disabled=!offset;next.disabled=offset+50>=res.count;
+  prev.onclick=()=>showOmissions(panel,key,offset-50);
+  next.onclick=()=>showOmissions(panel,key,offset+50);
+ }
+ rows.scrollTop=0;
+}
 function activity(){
  show('jobs','전송 내역','ArrowRightLeft','<div class="inner scroll" id="jobs" style="max-height:min(59vh,500px);min-height:205px"></div><div class="foot">'+btn('Trash2','기록 지우기','','','clear')+'<div class="grow"></div>'+btn('','닫기','','secondary','finish')+'</div>');
  $('clear').onclick=()=>rpc('clear');$('finish').onclick=()=>dlg.close();renderJobs();
 }
 function renderJobs(){
  const host=$('jobs');if(!host||host.matches(':active'))return;
+ const oldPanels=new Map([...host.querySelectorAll('.omissions[open]')].map(el=>[el.dataset.key,el]));
  const saved=host.scrollTop,opened=[...host.querySelectorAll('details[open]')].map(x=>x.dataset.key);
  $('clear').disabled=!jobs.some(j=>!live(j));
  host.innerHTML=jobs.map(j=>{
   const active=live(j),pct=j.state==='완료'?100:Math.min(100,j.total?100*j.bytes/j.total:j.files?100*j.done/j.files:0),err=j.state==='오류';
   const speed=j.rate?fmt(j.rate)+'/s':'',rem=j.rate&&j.total>j.bytes&&active?'약 '+clock((j.total-j.bytes)/j.rate)+' 남음':'';
   return `<div class="job" data-key="${j.id}"><div class="flex">${ico(j.move?'FolderInput':'Copy')}<b class="cut grow" title="${esc(j.name)}">${esc(j.name)}</b>
-  <span class="${err?'warn':active?'blue':j.state==='완료'?'good':'muted'}">${j.paused?'일시 정지':esc(j.state)} ${active?Math.floor(pct)+'%':''}</span>
+  <span class="${err||(!active&&j.skipped)?'warn':active?'blue':j.state==='완료'?'good':'muted'}">${j.paused?'일시 정지':esc(j.state)} ${active?Math.floor(pct)+'%':''}</span>
   ${active?btn(j.paused?'Play':'Pause','',j.paused?'계속':'일시 정지','pause')+btn('X','','취소','cancel'):btn('FolderOpen','','대상 열기','visit')}</div>
   <div class="stat"><span class="cut" title="${esc(j.target)}">${j.move?'이동':'복사'} → ${esc(j.target)}</span></div>
   ${active?`<div class="meter"><em style="width:${pct}%"></em></div><small class="cut" style="display:block">${esc(j.current)}</small>`:''}
-  <div class="stat"><b class="blue">${speed}</b><span>${j.done} / ${j.files}개</span>${j.total?fmt(j.bytes)+' / '+fmt(j.total):''} ${j.skipped?'건너뜀 '+j.skipped+'개':''} <span class="grow"></span>${rem||clock(j.elapsed)}</div>
+  <div class="stat"><b class="blue">${speed}</b><span>${j.done} / ${j.files}개</span>${j.total?fmt(j.bytes)+' / '+fmt(j.total):''} ${active&&j.skipped?'건너뜀 '+j.skipped+'개':''} <span class="grow"></span>${rem||clock(j.elapsed)}</div>
   <div class="stat"><small>${esc(j.route)} · 동시 ${j.workers}개 ${j.checked?' · SHA-256':''}</small><div class="grow"></div><small>${esc(j.date)}</small></div>
+  ${!active&&j.skipped?`<details class="omissions" data-key="omit-${j.id}"><summary class="warn">건너뛴 항목 ${j.skipped.toLocaleString()}개</summary><div class="omitted scroll"></div><div class="pages flex"></div></details>`:''}
   ${err?`<details data-key="${j.id}" ${opened.includes(j.id)?'open':''}><summary class="warn">오류 ${j.failed}개</summary>${j.errors.map(e=>'<p>'+esc(e)+'</p>').join('')}</details>`:''}</div>`;
  }).join('')||`<div class="empty">${ico('History')}전송 내역이 없습니다</div>`;
  host.scrollTop=saved;
  host.querySelectorAll('.job').forEach((el,i)=>{
   const j=jobs[i],key=j.id;
+  const panel=el.querySelector('.omissions');
+  if(panel){
+   const prior=oldPanels.get(panel.dataset.key);
+   if(prior)panel.replaceWith(prior);
+   else panel.ontoggle=()=>{if(panel.open)showOmissions(panel,key,omitPages.get(key)||0)};
+  }
   if(live(j)){
    el.querySelector('.pause').onclick=()=>rpc('pause',{key,pause:!j.paused});
    el.querySelector('.cancel').onclick=()=>rpc('cancel',{key});

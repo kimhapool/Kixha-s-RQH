@@ -8,11 +8,17 @@ using static Copycat.Paths;
 
 namespace Copycat;
 record Request(string[] Sources,string Target,bool Move,string Conflict="keep",bool Verify=false,string Mode="auto",int Limit=0);
-record Report(string Id,string Name,string Target,bool Move,string State,long Total,long Bytes,int Files,int Done,int Skipped,int Failed,string[] Errors,string Current,int Workers,string Route,double Rate,double Elapsed,bool Paused,string Date,bool Checked);
+record Omission(string Path,string Reason);
+record Report(string Id,string Name,string Target,bool Move,string State,long Total,long Bytes,int Files,int Done,int Skipped,int Failed,string[] Errors,string Current,int Workers,string Route,double Rate,double Elapsed,bool Paused,string Date,bool Checked,Omission[]? Omissions=null);
 sealed class Transfer(Request request)
 {
     record Entry(string Src,string Dst,long Size,bool Replace,bool Rename);
     readonly List<Entry> plan=[];
+    readonly List<Omission> omissions=[];
+    void Skip(string path,string reason){
+        omissions.Add(new(path,reason));
+        skipped++;
+    }
     readonly HashSet<string> noStreams=new(Names);
     readonly List<(string Source,string Dest,DateTime Date,bool Fresh)> folders=[];
     readonly HashSet<string> reserved=new(Names);
@@ -59,7 +65,7 @@ sealed class Transfer(Request request)
                 lastBytes=b;lastTime=now;
             }
             return new(Id,Path.GetFileName(Input.Sources[0])+(Input.Sources.Length>1?$" 외 {Input.Sources.Length-1}개":""),Input.Target,Input.Move,
-                state,total,b,count,done,skipped,failed,errors.ToArray(),current,workers,route,Finished?b/Math.Max(.001,now):gate.IsSet?rate:0,now,!gate.IsSet,date,verify);
+                state,total,b,count,done,skipped,failed,errors.ToArray(),current,workers,route,Finished?b/Math.Max(.001,now):gate.IsSet?rate:0,now,!gate.IsSet,date,verify,Finished&&skipped>0?omissions.ToArray():null);
         }
     }
     void Error(string path,Exception e){
@@ -151,11 +157,15 @@ sealed class Transfer(Request request)
     void Scan(string src,string dst,bool local,Device dest,ref long needed,FileSystemInfo? info=null,bool fresh=false){
         Checkpoint();
         var attr=info?.Attributes??File.GetAttributes(src);
-        if(attr.HasFlag(FileAttributes.ReparsePoint))throw new IOException("연결 항목은 복사하지 않습니다. "+src);
+        // 원본 트리의 링크는 열거하거나 대상에 재생성하지 않는다.
+        if(attr.HasFlag(FileAttributes.ReparsePoint)){
+            Skip(src,"연결 또는 재분석 지점");
+            return;
+        }
         bool dir=attr.HasFlag(FileAttributes.Directory);
         bool exists=!fresh&&Exists(dst),dup=reserved.Contains(dst);
         if(exists||dup){
-            if(Input.Conflict=="skip"){skipped++;return;}
+            if(Input.Conflict=="skip"){Skip(src,"같은 이름");return;}
             if(Input.Conflict=="keep"){dst=Unique(dst,dir,reserved);exists=false;}
             else{
                 if(dup||Names.Equals(src,dst)||dir!=Directory.Exists(dst))throw new IOException("이름 충돌 · "+dst);
@@ -165,8 +175,9 @@ sealed class Transfer(Request request)
         reserved.Add(dst);
         bool rename=Input.Move&&local;
         if(dir&&(!rename||exists)){
-            folders.Add((src,dst,Directory.GetLastWriteTimeUtc(src),!exists));
+            folders.Add((src,dst,info?.LastWriteTimeUtc??Directory.GetLastWriteTimeUtc(src),!exists));
             foreach(var child in new DirectoryInfo(src).EnumerateFileSystemInfos()){
+
                 Scan(child.FullName,Path.Combine(dst,child.Name),local,dest,ref needed,child,!exists);
             }
         }else{
@@ -355,6 +366,4 @@ sealed class Transfer(Request request)
         }
     }
 }
-
-
 
