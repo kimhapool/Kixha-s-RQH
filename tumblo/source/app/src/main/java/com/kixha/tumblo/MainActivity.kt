@@ -104,10 +104,11 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private val die=Control(host)
     private val button=RollButton(host)
     private val toggle=ThemeSwitch(host)
+    private val settings=SettingsButton(host)
     private val shake=ShakeSwitch(host).apply { checked=prefs.getBoolean("shake",true) }
     private val sensor:ShakeInput=ShakeInput(host) {
         if(ready && shake.checked && hasWindowFocus() && dialog?.isShowing!=true &&
-            !calculating && toss==null && !die.isPressed && !button.isPressed && !shake.isPressed && !toggle.isPressed &&
+            !calculating && toss==null && !die.isPressed && !button.isPressed && !shake.isPressed && !toggle.isPressed && !settings.isPressed &&
             controls.none{it.isPressed})roll(true)
     }
     private val minus=Adjust(host,-1)
@@ -157,20 +158,26 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         clipChildren=false
         setWillNotDraw(false)
         setBackgroundColor(Palette(theme.value).bg)
-        (listOf(surface,title,die,tally,number,hint,details,meter,button,toggle,shake)+controls).forEach {addView(it)}
+        (listOf(surface,title,die,tally,number,hint,details,meter,button,toggle,shake,settings)+controls).forEach {addView(it)}
         shake.visibility=if(sensor.supported)VISIBLE else GONE
-        shake.setOnClickListener {
+        fun changeShake() {
             shake.checked=!shake.checked
             prefs.edit().putBoolean("shake",shake.checked).apply()
             syncSensor()
             requestLayout()
         }
-        toggle.setOnClickListener {
+        fun changeTheme() {
             val to=1f-theme.target
             prefs.edit().putBoolean("light",to>0f).apply()
             theme.to(to,245)
             describe()
             refresh()
+        }
+        shake.setOnClickListener { changeShake() }
+        toggle.setOnClickListener { changeTheme() }
+        settings.setOnClickListener {
+            dialog=showSettings(theme.target>0f,if(sensor.supported)shake.checked else null,
+                ::changeTheme,::changeShake)
         }
         for((v,f) in listOf(die to diePush,button to rollPush,toggle to switchPush)) {
             v.pressedChanged={pressed->
@@ -381,6 +388,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
             meter.color=colors.accent
             meter.track=blend(colors.bg,colors.secondary,.22f)
             meter.invalidate()
+            settings.ink=colors
+            settings.invalidate()
             shake.ink=colors
             shake.invalidate()
             die.ink=colors
@@ -563,10 +572,14 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         val tex=d(canvasSize).coerceIn(2,840)
         if(lastFixed!=tex){surface.holder.setFixedSize(tex,tex);lastFixed=tex}
         place(surface,lhs,cy,canvasSize,canvasSize)
-        place(title,rhs,header,min(152f,col-98f),44f)
-        title.visibility=VISIBLE
-        place(shake,if(wide)rhs-min(col/2-27f,btnW/2-16f) else 40f,header,48f,48f)
-        place(toggle,if(wide)rhs+min(col/2-27f,btnW/2-16f) else w-40f,header,48f,48f)
+        val inset=if(wide)max(26f,(col-btnW)/2+12f) else min(40f,col*.105f)
+        val offset=col/2-min(inset,max(24f,(col-246f)/2))
+        val titleWidth=min(112f,2f*offset-108f).coerceAtLeast(1f)
+        val titleCenter=rhs-max(0f,78f+titleWidth/2-offset)
+        place(title,titleCenter,header,titleWidth,44f)
+        place(shake,rhs-offset,header,48f,48f)
+        place(settings,rhs+offset-48f,header,48f,48f)
+        place(toggle,rhs+offset,header,48f,48f)
         place(die,lhs,cy,if(length==1)side else canvasSize*.91f,max(48f,actual))
         place(tally,rhs,resultY-numH/2-10f,bodyW,20f)
         place(number,rhs,resultY,bodyW,numH)
