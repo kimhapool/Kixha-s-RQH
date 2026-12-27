@@ -1,0 +1,1 @@
+{"name":"tumblo-trajectory-tool","private":true,"dependencies":{"@dimforge/rapier3d-compat":"0.21.0"},"scripts":{"simulate":"node simulate.cjs"}}
