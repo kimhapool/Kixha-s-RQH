@@ -5,7 +5,7 @@ using static Copycat.Paths;
 namespace Copycat;
 sealed partial class MainWindow {
     async void Receive(object? sender,CoreWebView2WebMessageReceivedEventArgs e){
-        if(e.Source!="about:blank")return;
+        if(closing||e.Source!="about:blank")return;
         int id=0;
         try{
             var o=JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);

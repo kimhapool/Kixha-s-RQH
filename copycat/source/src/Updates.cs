@@ -50,7 +50,7 @@ sealed partial class MainWindow {
         finally{checking=false;}
     }
     void ApplyIfReady(){
-        if(pending==null||pumping||applying||IsDisposed||(!prefs.Auto&&!manual))return;
+        if(pending==null||pumping||applying||closing||confirmingExit||IsDisposed||(!prefs.Auto&&!manual))return;
         try{
             using(var file=File.OpenRead(pending))
                 if(Convert.ToHexString(SHA256.HashData(file))!=update!.Sha256)throw new InvalidDataException("파일 검증 실패");

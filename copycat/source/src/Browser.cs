@@ -37,13 +37,23 @@ sealed partial class MainWindow:Form {
         MinimumSize=new(Math.Min(area.Width,(int)(870*scale)),Math.Min(area.Height,(int)(570*scale)));
         Size=new(Math.Min(area.Width,(int)(1230*scale)),Math.Min(area.Height,(int)(794*scale)));
         MaximizedBounds=area;
+        prefs=LoadData("settings.json",new Preferences());history.AddRange(LoadData<Report[]>("history.json",[]));
+        bool light=IsLight();
+        BackColor=web.DefaultBackgroundColor=light?Color.White:Color.FromArgb(33,34,38);
         Controls.Add(web);
+        var cover=new FirstFrame(BackColor);
+        Controls.Add(cover);
+        cover.BringToFront();
+        bool skipIntro=false;
+        cover.MouseDown+=(_,_)=>skipIntro=true;
         Shown+=async(_,_)=>{
             try{
                 Directory.CreateDirectory(data);
-                prefs=LoadData("settings.json",new Preferences());history.AddRange(LoadData<Report[]>("history.json",[]));
+
                 var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(data,"WebView"));
+                if(IsDisposed||closing)return;
                 await web.EnsureCoreWebView2Async(env);
+                if(IsDisposed||closing)return;
                 core.Settings.AreDefaultContextMenusEnabled=false;
                 core.Settings.AreDevToolsEnabled=false;
                 core.Settings.IsZoomControlEnabled=false;
@@ -56,8 +66,18 @@ sealed partial class MainWindow:Form {
                 core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
                 core.WebMessageReceived+=Receive;
                 var html=Resource("index.html").Replace("%CSS%",Resource("style.css")).Replace("%JS%",Resource("icons.js")+"\n"+Resource("app.js")).Replace("%LOGO%",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Resource("mark.svg"))));
+                html=html.Replace("%SURFACE%",light?"light":"dark");
+                core.NavigationCompleted+=async(_,args)=>{
+                    if(IsDisposed||closing||cover.IsDisposed)return;
+                    cover.Dispose();
+                    if(!args.IsSuccess)return;
+                    try{
+                        await core.ExecuteScriptAsync(!skipIntro&&MotionEnabled()?"beginIntro()":"endIntro()");
+                    }catch(InvalidOperationException){}
+                };
                 core.NavigateToString(html);
             }catch(Exception e){
+                if(IsDisposed||closing)return;
                 if(e is WebView2RuntimeNotFoundException){
                     if(MessageBox.Show("Microsoft Edge WebView2 Runtime이 필요합니다. 다운로드 페이지를 열까요?",Text,MessageBoxButtons.YesNo)==DialogResult.Yes)
                         Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/"){UseShellExecute=true});
@@ -65,14 +85,7 @@ sealed partial class MainWindow:Form {
                 Close();
             }
         };
-        FormClosing+=(_,e)=>{
-            if(pumping){
-                e.Cancel=true;
-                if(MessageBox.Show("진행 중인 전송과 대기 작업을 취소하고 종료할까요?\n완료된 항목은 그대로 유지됩니다.",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
-                    foreach(var t in queue)t.Cancel();closing=true;
-                }
-            }
-        };
+        FormClosing+=HandleClose;
         timer.Tick+=(_,_)=>{if(pumping)Status();};
         Resize+=(_,_)=>{if(ready)Send(new{type="window",max=WindowState==FormWindowState.Maximized});};
     }
@@ -133,6 +146,3 @@ sealed partial class MainWindow:Form {
         return new{path,parent=dir.Parent?.FullName,entries};
     }
 }
-
-
-

@@ -216,3 +216,16 @@ body.light .navgroup,body.light .segment{background:linear-gradient(155deg,#fff,
 .omitted span{overflow-wrap:anywhere;user-select:text}
 .pages{justify-content:flex-end}
 .omissions[open] summary{font-weight:600}
+/* Match the native first frame before the wordmark unfolds. */
+#intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;isolation:isolate;background:var(--surface);cursor:default;overflow:hidden;app-region:no-drag}
+.intro-glow{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 350px 230px at calc(50% - 90px) 49%,#518eff29,transparent),radial-gradient(ellipse 320px 200px at calc(50% + 90px) 52%,#8562ff14,transparent)}
+.light .intro-glow{background:radial-gradient(ellipse 325px 215px at calc(50% - 92px) 49%,#78c7ff27,transparent),radial-gradient(ellipse 300px 225px at calc(50% + 76px) 53%,#a084ff1c,transparent)}
+.wordmark{position:relative;display:flex;align-items:center;gap:17px;color:var(--ink);pointer-events:none}
+.cat-mark{position:relative;flex:none;width:80px;height:80px;transform:translateX(calc(50% + 67px));z-index:1}
+.cat-mark img{display:block;width:100%;height:100%;filter:drop-shadow(0 9px 17px #3569ed30)}
+.cat-mark i{position:absolute;inset:3%;border-radius:29%;overflow:hidden;opacity:0}
+.cat-mark i::after{content:"";width:100%;height:100%;background:linear-gradient(112deg,transparent 30%,#fff7 49%,transparent 67%)}
+.brand-mask{overflow:hidden;padding:0 3px 6px 16px;margin:0 0 -6px -16px}
+.brand-mask span{display:block;opacity:0;font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-size:54px;line-height:1.24;font-weight:680;letter-spacing:-.044em}
+body.leaving{pointer-events:none;overflow:hidden}
+@media(prefers-reduced-motion:reduce){#intro{display:none}}

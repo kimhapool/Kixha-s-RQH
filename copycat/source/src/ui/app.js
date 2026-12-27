@@ -51,9 +51,54 @@ function toast(msg){
 }
 window.onunhandledrejection=e=>toast(e.reason?.message||String(e.reason));
 window.onerror=msg=>toast(msg);
+// The splash and the initial directory listing run independently.
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const intro=$('intro');
+let introStarted=false;
+function endIntro(){
+ if(!intro.isConnected)return;
+ intro.remove();
+ window.removeEventListener('keydown',endIntro,true);
+ window.removeEventListener('dragenter',endIntro,true);
+ reducedMotion.removeEventListener('change',endIntro);
+}
+function beginIntro(){
+ if(!intro.isConnected||introStarted)return;
+ introStarted=true;
+ if(reducedMotion.matches){endIntro();return}
+ const out='cubic-bezier(.23,1,.32,1)', glide='cubic-bezier(.32,.72,0,1)';
+ const logo=intro.querySelector('.cat-mark'),title=intro.querySelector('.brand-mask span');
+ const wordmark=intro.querySelector('.wordmark');
+ const move=(el,frames,duration,delay=0,easing=out)=>el.animate(frames,{duration,delay,easing,fill:'both'});
+ // Keep the icon centred until the actual font metrics are known.
+ const start=(wordmark.offsetWidth-logo.offsetWidth)/2;
+ move(logo,[{transform:'translateX('+start+'px)'},{transform:'translateX(0)'}],420,55,glide);
+ move(logo.firstElementChild,[{transform:'scale(1)'},{transform:'scale(1.045) rotate(-3deg)',offset:.42},{transform:'scale(1) rotate(0)'}],400,20,'ease-in-out');
+ move(intro.querySelector('.intro-glow'),[{opacity:0},{opacity:1}],390);
+ move(title,[{opacity:0,transform:'translateX(-24px)'},{opacity:1,transform:'translateX(0)'}],340,175);
+ const glint=logo.lastElementChild;
+ glint.style.opacity='1';
+ glint.animate([{transform:'translateX(-95px)'},{transform:'translateX(95px)'}],{duration:360,delay:255,easing:'ease-in-out',fill:'both',pseudoElement:'::after'});
+ move(wordmark,[{transform:'scale(1)',opacity:1},{transform:'scale(.96)',opacity:0}],190,750,'ease-out');
+ const finish=move(intro,[{opacity:1},{opacity:0}],200,785,'ease-out');
+ finish.onfinish=endIntro;
+ setTimeout(endIntro,1300);
+}
+intro.addEventListener('pointerdown',e=>{e.preventDefault();endIntro()});
+window.addEventListener('keydown',endIntro,true);
+window.addEventListener('dragenter',endIntro,true);
+reducedMotion.addEventListener('change',endIntro);
+setTimeout(endIntro,2400);
+function leaving(){
+ if(reducedMotion.matches)return;
+ document.body.classList.add('leaving');
+ document.body.animate([{transform:'scale(1)'},{transform:'translateY(5px) scale(.982)'}],{duration:180,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'});
+}
+
 const live=j=>['대기 중','분석 중','복사 중','이동 중'].includes(j.state);
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.id){let r=requests.get(d.id);requests.delete(d.id);if(r)d.error?r.reject(Error(d.error)):r.resolve(d.value);return}
+ if(d.type==='leaving'){leaving();return}
  if(d.type==='queue'){jobs=d.jobs;$('badge').textContent=jobs.filter(live).length||'';if(mode==='jobs')renderJobs();if(pref)updateSpeed()}
  if(d.type==='finish'){if(!dlg.open)toast(d.job.name+' · '+d.job.state+(d.job.skipped?' ('+d.job.skipped+'개)':''));refresh();updateDrives()}
  if(d.type==='update'){updateMsg=d.message;if($('updateMsg'))$('updateMsg').textContent=d.message}
@@ -336,7 +381,7 @@ async function init(){
  }
  for(const k of ['min','max','close'])$(k).onclick=()=>rpc(k);
  info=await rpc('init');pref=info.prefs;places=info.places;drives=info.drives;
- pref.pins??=[];pref.recent??=[];theme();
+ pref.pins=(pref.pins||[]).filter(Boolean);pref.recent=(pref.recent||[]).filter(Boolean);theme();
  const actions={back:()=>navigate(back.at(-1),'back'),forward:()=>navigate(forward.at(-1),'forward'),up:()=>go(cur.parent),refresh:()=>{refresh();updateDrives()},grid:()=>view('grid'),list:()=>view('list'),new:()=>edit(),select:selectAll,copy:()=>transfer(false),move:()=>transfer(true),activity,settings:()=>settings(),speed:()=>jobs.some(live)?activity():settings(),pin:()=>{
   if(pref.pins.includes(cur.path))pref.pins=pref.pins.filter(x=>x!==cur.path);else pref.pins.push(cur.path);save();side();
  },sort:()=>{const r=$('sort').getBoundingClientRect();popup(r.left-80,r.bottom+4,Object.entries(sorts).map(([k,n])=>[k===pref.sort?'Check':'',n,()=>sortBy(k)]))}};
@@ -379,4 +424,3 @@ async function init(){
  window.addEventListener('focus',()=>{if(cur&&!dlg.open&&!loading)refresh();updateDrives()});
 }
 init();
-
