@@ -28,9 +28,9 @@ def transform(path,*pairs):
     path.write_text(s,'utf8')
 def feed(path,kind,file):
     sha=hashlib.sha256(file.read_bytes()).hexdigest().upper()
-    msg=f'Sidewire-{kind}-v1\n1.5.0\n{sha}'.encode()
+    msg=f'Sidewire-{kind}-v1\n1.6.0\n{sha}'.encode()
     sig=key.sign(msg,padding.PKCS1v15(),hashes.SHA256())
-    path.write_text(json.dumps(dict(version='1.5.0',sha256=sha,signature=b64(sig))))
+    path.write_text(json.dumps(dict(version='1.6.0',sha256=sha,signature=b64(sig))))
 def msi(op,path):
     sp.run([system/'System32/msiexec.exe',op,path,'/qn','/norestart'],check=True)
 def test(target):
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory(dir=base) as d:
     shutil.copyfile(base/'outputs/embedded-ui.html',tmp/'outputs/embedded-ui.html')
     (copy/'UpdatePublic.xml').write_text(f'<RSAKeyValue><Modulus>{num(pub.n)}</Modulus><Exponent>{num(pub.e)}</Exponent></RSAKeyValue>')
     for f in ['Cargo.toml','Cargo.lock']:
-        transform(copy/f,('name = "sidewire"\nversion = "1.5.0"','name = "sidewire"\nversion = "1.4.1"'))
+        transform(copy/f,('name = "sidewire"\nversion = "1.6.0"','name = "sidewire"\nversion = "1.5.0"'))
     up=copy/'src/update.rs'
     s=up.read_text()
     transform(up,(s[s.index('    let cfg ='):s.index('fn version(')],'    Ok(fs::read(Path::new(r"'+d+'").join(file))?)\n}\n'),
@@ -87,10 +87,10 @@ with tempfile.TemporaryDirectory(dir=base) as d:
     shutil.copyfile(build/'release/sidewire.exe',exe)
     sp.run([system/'Microsoft.NET/Framework64/v4.0.30319/csc.exe','/nologo','/target:winexe','/define:NEXT','/out:'+str(probe),src/'InstallerProbe.cs'],check=True)
     feed(tmp/'portable.json','Portable',probe)
-    for v,f in [('1.4.1',exe),('1.5.0',probe)]:
+    for v,f in [('1.5.0',exe),('1.6.0',probe)]:
         sp.run(['pwsh','-NoProfile','-File',wix,'-Fixture','-FixtureExe',f,'-FixtureVersion',v],check=True)
-    old=src/'Fixture-1.4.1.msi'
-    new=src/'Fixture-1.5.0.msi'
+    old=src/'Fixture-1.5.0.msi'
+    new=src/'Fixture-1.6.0.msi'
     shutil.copyfile(new,tmp/'Sidewire.msi')
     feed(tmp/'update.json','MSI',new)
     test(exe)

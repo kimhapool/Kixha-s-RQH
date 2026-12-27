@@ -67,6 +67,16 @@ pub fn ensure_folder(path: &Path) -> Result<()> {
     );
     Ok(())
 }
+// Windows scanners can temporarily hold the file without delete sharing.
+fn retry_lock(error: &std::io::Error, attempt: &mut usize) -> bool {
+    let waits = [50, 100, 200, 400, 800, 1200, 1600];
+    if !matches!(error.raw_os_error(), Some(5 | 32 | 33)) || *attempt >= waits.len() {
+        return false;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(waits[*attempt]));
+    *attempt += 1;
+    true
+}
 impl Transfer {
     pub fn complete(&self) -> bool {
         self.pos == self.size
@@ -88,7 +98,12 @@ impl Transfer {
         let tmp = self.out.into_inner()?;
         let mut ads = tmp.path().as_os_str().to_os_string();
         ads.push(":Zone.Identifier");
-        fs::write(ads, b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+        let mut attempt = 0;
+        while let Err(e) = fs::write(&ads, b"[ZoneTransfer]\r\nZoneId=3\r\n") {
+            if !retry_lock(&e, &mut attempt) {
+                return Err(e.into());
+            }
+        }
         let stem = self.target.file_stem().unwrap().to_string_lossy();
         let ext = self
             .target
@@ -102,10 +117,16 @@ impl Transfer {
             } else {
                 self.target.with_file_name(format!("{stem} ({n}){ext}"))
             };
-            match staged.persist_noclobber(&dest) {
-                Ok(_) => return Ok(dest.file_name().unwrap().to_string_lossy().into_owned()),
-                Err(e) if dest.exists() => staged = e.file,
-                Err(e) => return Err(e.into()),
+            loop {
+                match staged.persist_noclobber(&dest) {
+                    Ok(_) => return Ok(dest.file_name().unwrap().to_string_lossy().into_owned()),
+                    Err(e) if dest.exists() => {
+                        staged = e.file;
+                        break;
+                    }
+                    Err(e) if retry_lock(&e.error, &mut attempt) => staged = e.file,
+                    Err(e) => return Err(e.into()),
+                }
             }
         }
         bail!("name collision")
@@ -175,7 +196,11 @@ pub fn operate(
             "abort" => {
                 state.take();
             }
-            "commit" => return state.take().unwrap().commit(std::str::from_utf8(body)?),
+            "commit" => {
+                let transfer = state.take().unwrap();
+                drop(state);
+                return transfer.commit(std::str::from_utf8(body)?);
+            }
             _ => bail!("operation"),
         }
     }
@@ -184,6 +209,38 @@ pub fn operate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transient_lock() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir()?;
+        let store = Storage::default();
+        let op = |cmd: &str, body: &[u8]| {
+            operate(
+                &store,
+                dir.path(),
+                cmd,
+                "00000000000000000000000000000000",
+                body,
+            )
+        };
+        op("begin", b"3|file.bin")?;
+        op("chunk", b"abc")?;
+        let guard = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(dir.path().read_dir()?.next().unwrap()?.path())?;
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(220));
+            drop(guard)
+        });
+        assert_eq!(
+            op("commit", hex::encode(Sha256::digest(b"abc")).as_bytes())?,
+            "file.bin"
+        );
+        thread.join().unwrap();
+        assert_eq!(fs::read(dir.path().join("file.bin"))?, b"abc");
+        Ok(())
+    }
     #[test]
     fn integrity() -> Result<()> {
         let dir = tempfile::tempdir()?;

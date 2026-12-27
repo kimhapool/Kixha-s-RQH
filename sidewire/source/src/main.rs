@@ -2,6 +2,7 @@
 mod channel;
 mod desktop;
 mod disk;
+mod lanes;
 mod roster;
 mod source;
 mod update;
@@ -137,6 +138,11 @@ async fn request(
         source::close(&source, key);
         return Ok(String::new());
     }
+    if op == "resume" {
+        let offset = std::str::from_utf8(&body)?.parse::<u64>()?;
+        let key = key.to_owned();
+        return tokio::task::spawn_blocking(move || source::resume(&source, &key, offset)).await?;
+    }
     if op == "stream" {
         let meta: serde_json::Value = serde_json::from_slice(&body)?;
         let sid = meta["session"]
@@ -145,6 +151,11 @@ async fn request(
         let pos = meta["pos"]
             .as_u64()
             .ok_or_else(|| anyhow::anyhow!("position"))?;
+        let transfer = meta["id"].as_str().context("transfer")?.to_owned();
+        ensure!(
+            transfer.len() == 32 && transfer.bytes().all(|c| c.is_ascii_hexdigit()),
+            "id"
+        );
         let skip = meta["skip"].as_u64().unwrap_or(0);
         let id = key.to_owned();
         let end = meta["end"].as_u64().context("end")?;
@@ -161,11 +172,24 @@ async fn request(
                 ensure!(!bytes.is_empty() || end == cursor, "short file");
                 let send = cursor >= skip && !bytes.is_empty();
                 cursor += bytes.len() as u64;
+                if !digest.is_empty() {
+                    // The receiver can finalize even if the control path closes
+                    // immediately after the last byte. 1.5 ignores this hint.
+                    let seal = serde_json::json!({"cmd":"seal","id":transfer,"hash":digest});
+                    tx.blocking_send(Command::Text("text".into(), sid.clone(), seal.to_string()))
+                        .map_err(|_| anyhow::anyhow!("offline"))?;
+                }
                 if send {
                     tx.blocking_send(Command::Data(sid.clone(), bytes))
                         .map_err(|_| anyhow::anyhow!("offline"))?;
                 }
                 if cursor == end {
+                    if !digest.is_empty() {
+                        // Enqueue the terminal record on the same FIFO as the final bytes.
+                        let end = serde_json::json!({"cmd":"end","id":transfer,"hash":digest});
+                        tx.blocking_send(Command::Text("text".into(), sid, end.to_string()))
+                            .map_err(|_| anyhow::anyhow!("offline"))?;
+                    }
                     return Ok(digest);
                 }
             }
@@ -297,8 +321,17 @@ fn app() -> Result<()> {
     #[cfg(feature = "qa")]
     let builder = if qa {
         builder.with_initialization_script(&format!(
-            "window.testRate={};window.role='{}';\n{}",
+            "window.testDelay={};window.testRate={};window.testShort={};window.testBytes={};window.role='{}';\n{}",
+            std::env::var_os("SIDEWIRE_QA_DELAY").is_some(),
             std::env::var_os("SIDEWIRE_QA_RATE").is_some(),
+            std::env::var_os("SIDEWIRE_QA_SHORT").is_some(),
+            serde_json::json!(
+                std::env::var("SIDEWIRE_QA_BYTES")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|n| n.parse::<u64>().ok())
+                    .collect::<Vec<_>>()
+            ),
             if std::env::var("SIDEWIRE_QA_ROLE").unwrap_or_default() == "a" {
                 "a"
             } else {
@@ -316,6 +349,7 @@ fn app() -> Result<()> {
     let mut hidden = background && (tray || qa);
     let mut hint = false;
     let mut running = None::<tokio::task::JoinHandle<()>>;
+    let mut control = None::<mpsc::UnboundedSender<Command>>;
     let mut updating = false;
     let mut pending: Option<update::Package> = None;
     let failed = std::env::args_os().any(|s| s == "--update-failed");
@@ -418,7 +452,7 @@ fn app() -> Result<()> {
                                     desktop::notice(hwnd, "info", msg)
                                 }
                             } else if tray && std::env::args().any(|s| s == "--updated") {
-                                desktop::notice(hwnd, "info", "Sidewire 1.5.0 업데이트 완료")
+                                desktop::notice(hwnd, "info", "Sidewire 1.6.0 업데이트 완료")
                             }
                         }
                         "pref" => {
@@ -466,11 +500,22 @@ fn app() -> Result<()> {
                             if let Some(task) = running.take() {
                                 task.abort()
                             }
+                            control = None;
                             *port.lock().unwrap() = None;
                             if cmd == "start" {
                                 if let Some(card) = card() {
-                                    let (tx, rx) = mpsc::channel(36);
-                                    *port.lock().unwrap() = Some(tx);
+                                    let (tx, rx) = mpsc::channel(16);
+                                    // Never discard a completion/acceptance just because data is queued.
+                                    let (ui, mut messages) = mpsc::unbounded_channel();
+                                    control = Some(ui);
+                                    *port.lock().unwrap() = Some(tx.clone());
+                                    runtime.spawn(async move {
+                                        while let Some(cmd) = messages.recv().await {
+                                            if tx.send(cmd).await.is_err() {
+                                                break;
+                                            }
+                                        }
+                                    });
                                     let cb = proxy.clone();
                                     let storage = store.clone();
                                     let out: vpn::Output = Arc::new(move |s| {
@@ -513,12 +558,15 @@ fn app() -> Result<()> {
                             }
                         }
                         "text" | "yes" | "no" | "hang" | "dial" | "refresh" | "add" => {
-                            if let Some(tx) = port.lock().unwrap().as_ref() {
-                                if tx
-                                    .try_send(Command::Text(cmd.into(), id.into(), v.into()))
+                            if let Some(ui) = &control {
+                                if ui
+                                    .send(Command::Text(cmd.into(), id.into(), v.into()))
                                     .is_err()
                                 {
-                                    reply(&web, "error\t\t전송 대기열이 가득 찼습니다.")
+                                    reply(
+                                        &web,
+                                        "fault\toffline\t라드민 연결이 종료됐습니다. 다시 연결하세요.",
+                                    );
                                 }
                             }
                         }

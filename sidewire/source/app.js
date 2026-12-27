@@ -20,7 +20,6 @@ document.querySelectorAll('[data-i]').forEach(b=>b.insertAdjacentHTML('afterbegi
 const show=(id,v=true)=>$(id).hidden=!v, set=(id,v)=>$(id).textContent=v;
 const action=(id,text)=>$(id).innerHTML=icon($(id).dataset.i)+text;
 const err=s=>set('problem',s||'');
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let timer;
 function note(msg){set('note',msg);show('note');clearTimeout(timer);timer=setTimeout(()=>show('note',false),2800)}
 const size=n=>{const i=Math.max(0,Math.min(4,Math.floor(Math.log2(n||1)/10)));return (n/1024**i).toFixed(i?2:0)+' '+['B','KiB','MiB','GiB','TiB'][i]};
@@ -33,7 +32,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.5.0','Radmin VPN · UDP 43867 / TCP 43867 · TLS',...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sidewire 1.6.0','Radmin VPN · UDP 43867 / TCP 43867 · TLS',...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -50,8 +49,8 @@ function shutdown(reason=''){
   $('scene').classList.remove('flowing');
   const a=link;link=null;
   if(a)post('hang',a.id);
-  if(tx){tx.phase='held';tx.run=null}
-  if(rx)rx.phase='held';
+  if(tx){tx.wake?.();tx.phase='held';tx.run=null}
+  if(rx&&rx.phase!=='verify')rx.phase='held';
   screen('vpn');waiting();set('mode','Radmin VPN');
   if(reason){log(reason);err(reason)}else if(a)log('연결 닫음');
 }
@@ -98,7 +97,7 @@ function desktopMessage(data){
   const p=JSON.parse(data.split('\t')[2]);
   automatic=p.automatic;
  $('updatesToggle').checked=p.updates;
- if(p.initial)set('updatesText','Sidewire 1.5.0 · '+(p.installed?'MSI':'포터블'));
+ if(p.initial)set('updatesText','Sidewire 1.6.0 · '+(p.installed?'MSI':'포터블'));
   $('autoToggle').checked=automatic;$('startupToggle').checked=p.autostart;
   show('autoFlag',automatic);set('folderPath',p.folder);set('settingsError',p.error);
   if(p.error&&!$('settings').open)note(p.error);
@@ -203,9 +202,20 @@ function vpnMessage({data}){
   if(kind==='ended'&&id===pending){waiting();note(value);return}
   if(id!==a?.id)return;
   if(kind==='ended')return shutdown(value);
+  if(kind==='lanes'){set('mode','Radmin · TLS × '+value);log('라드민 병렬 연결 '+value+'개');return}
   if(kind==='progress'){
     if(rx&&['active','paused'].includes(rx.phase)){
-      rx.offset=Number(value);send({cmd:'ack',id:rx.id,offset:rx.offset},a);meter('rx');
+      const n=Number(value);
+      if(!Number.isSafeInteger(n)||n<rx.offset||n>rx.size)return;
+      rx.offset=n;rx.progressAt=performance.now();
+      send({cmd:'ack',id:rx.id,offset:n},a);
+      if(n===rx.size){
+        const f=rx;
+        f.phase='tail';armReceipt(f);render();
+        a.inbox=a.inbox.then(async()=>{
+          if(rx===f&&f.phase==='tail'&&f.seal)await finish(a,f,f.seal);
+        }).catch(()=>{if(link===a)shutdown('저장 확인에 실패했습니다. 다시 연결하세요.')});
+      }else meter('rx');
     }
     return
   }
@@ -256,7 +266,7 @@ const current=dir=>dir==='rx'?rx:tx;
 function button(parent,id,title,fn,style=''){
   const b=document.createElement('button');b.id=id;b.textContent=title;b.className='small '+style;b.onclick=fn;parent.append(b);
 }
-const phases={offered:'받을 파일',waiting:'상대방 수락 대기',held:'연결 중단',verify:'확인 중',saving:'저장 준비',active:'전송 중',paused:'일시 정지',prefix:'이전 구간 확인 중',finish:'저장 확인 중',resume:'이어받기 요청'};
+const phases={offered:'받을 파일',waiting:'상대방 수락 대기',held:'연결 중단',verify:'SHA-256 검증 및 저장 중',saving:'저장 준비',active:'전송 중',paused:'일시 정지',prefix:'이전 구간 확인 중',finish:'전송 중',tail:'검증 정보 확인 중',receipt:'상대방 저장 확인 중',resume:'이어받기 요청'};
 function render(){
   show('drop',!tx);$('scene').classList.toggle('flowing',!!(tx?.phase==='active'||rx?.phase==='active'));
   for(const dir of ['rx','tx']){
@@ -272,7 +282,7 @@ function render(){
     if(f.phase==='resume')button(tools,'resumeRx','이어서 받기',()=>accept(f,false,true),'primary');
     if(!inb&&f.phase==='held')button(tools,'resumeTx','다시 전송 요청',()=>offer(f),'primary');
     if(!inb&&['active','paused'].includes(f.phase))button(tools,'pause',f.phase==='active'?'일시 정지':'계속 보내기',()=>{
-      f.phase=f.phase==='active'?'paused':'active';send({cmd:'pause',id:f.id,v:f.phase==='paused'});resetRate(f);render()
+      f.phase=f.phase==='active'?'paused':'active';f.progressAt=performance.now();f.wake?.();send({cmd:'pause',id:f.id,v:f.phase==='paused'});resetRate(f);render()
     });
     if(!['verify','saving'].includes(f.phase))button(tools,'cancel'+dir,f.phase==='offered'?'거절':'취소',()=>cancel(dir),'danger');
     if(!tools.children.length)tools.style.display='none';
@@ -287,11 +297,14 @@ function meter(dir,force=false){
   if(!force&&now-(f.draw||0)<180)return;
   f.draw=now;
   if(!f.tick)resetRate(f);
-  if(now-f.tick>=700){f.rate=(f.offset-f.mark)*1000/(now-f.tick);f.tick=now;f.mark=f.offset}
-  const pct=f.size?f.offset/f.size:0;
+  if(now-f.tick>=700){f.rate=(f.offset-f.mark)*1000/(now-f.tick);f.wake?.();f.tick=now;f.mark=f.offset}
+  // Reserve the last fraction for a verified, persisted file.
+  const pct=Math.min(.999,f.size?f.offset/f.size:0);
+  const finalizing=['tail','receipt','verify'].includes(f.phase);
+  if(finalizing)el.querySelector('.desc').textContent=(dir==='rx'?'수신':'발신')+' · '+(f.retryCount?'완료 확인 재시도 '+f.retryCount+'회':phases[f.phase]);
   el.querySelector('.bar').style.transform='scaleX('+pct+')';
-  el.querySelector('.count').textContent=size(f.offset)+' / '+size(f.size)+' · '+(pct*100).toFixed(1)+'%';
-  el.querySelector('.speed').textContent=f.phase==='active'&&f.rate>0?Math.ceil((f.size-f.offset)/f.rate)+'초 남음':'';
+  el.querySelector('.count').textContent=size(f.offset)+' / '+size(f.size)+' · '+(finalizing?phases[f.phase]:(pct*100).toFixed(1)+'%');
+  el.querySelector('.speed').textContent=['active','finish'].includes(f.phase)&&f.rate>0&&f.offset<f.size?Math.ceil((f.size-f.offset)/f.rate)+'초 남음':'';
 }
 setInterval(()=>{if(view==='transfer'){meter('rx');meter('tx')}},500);
 function record(f,dir,hash){
@@ -314,7 +327,7 @@ function cancel(dir,remote=false,why=''){
   const f=current(dir);if(!f)return;
   if(dir==='rx'){
     rx=null;f.writer?.abort().catch(()=>{});
-  }else{pipe('release',f.file.key).catch(()=>{});tx=null;f.run=null}
+  }else{pipe('release',f.file.key).catch(()=>{});tx=null;f.run=null;f.wake?.()}
   if(!remote)send({cmd:dir==='rx'?'reject':'stop',id:f.id,why});
   if(why){log(why);if(f.auto)post('notice','failed',f.name+' · '+why)}
   if(view==='transfer')render();
@@ -353,9 +366,12 @@ async function accept(f,disk,resume=false,auto=false){
         if(link!==a){await f.writer.abort().catch(()=>{});f.writer=null;return}
         f.offset=0;
     }
+    f.seal=null;
     await f.writer.bind(a.id);
     if(link!==a||rx!==f)return;
-    f.started??=performance.now();f.phase='active';resetRate(f);render();
+    f.started??=performance.now();f.phase=f.offset===f.size?'tail':'active';f.progressAt=performance.now();resetRate(f);
+    if(f.phase==='tail')armReceipt(f);
+    render();
     send({cmd:'ok',id:f.id,offset:f.offset},a);
   }catch(e){
       f.writer?.abort().catch(()=>{});f.writer=null;f.auto=false;
@@ -366,24 +382,30 @@ async function accept(f,disk,resume=false,auto=false){
   }
 }
 async function pump(a,f,offset){
+  // Bound the amount queued on slow paths. Keep whole blocks between IPC calls.
+  const limit=()=>Math.floor(f.offset/MiB)*MiB+MiB*(f.rate?Math.min(32,Math.max(4,Math.ceil(f.rate/MiB))):8);
   const run=f.run=nonce(),valid=()=>link===a&&tx===f&&f.run===run;
-  f.started??=performance.now();f.offset=offset;f.sent=offset;f.phase=offset?'prefix':'active';render();resetRate(f);
+  f.started??=performance.now();f.progressAt=performance.now();f.retryCount=0;f.earlyDone=null;f.saving=false;f.nextProbe=0;f.offset=offset;f.sent=offset;f.phase=offset?'prefix':'active';render();resetRate(f);
   try{
-      let pos=0,digest='';
+      let pos=offset?Number(await pipe('resume',f.file.key,String(offset))):0,digest='';
       do{
         if(!valid())return;
-        if(pos===offset&&f.phase==='prefix'){f.phase='active';render()}
-        while(valid()&&(f.phase==='paused'||f.sent-f.offset>=32*MiB))await sleep(f.phase==='paused'?65:2);
+        if(pos===offset&&f.phase==='prefix'){f.progressAt=performance.now();f.phase='active';render()}
+        while(valid()&&(f.phase==='paused'||f.sent>=limit()))await new Promise(resolve=>{f.wake=resolve});
         if(!valid())return;
-        const next=Math.min(pos+8*MiB,pos<offset?offset:Math.min(f.size,f.offset+32*MiB));
+        f.wake=null;
+        const next=Math.min(pos+8*MiB,pos<offset?offset:Math.min(f.size,limit()));
         if(pos>=offset)f.sent=next;
-        digest=await pipe('stream',f.file.key,JSON.stringify({session:a.id,pos,skip:offset,end:next}));
+        digest=await pipe('stream',f.file.key,JSON.stringify({id:f.id,session:a.id,pos,skip:offset,end:next}));
         pos=next;
       }while(pos<f.size);
-      if(!valid())return;
+      if(!valid()){if(tx===f&&digest)f.digest=digest;return}
       if(!digest)throw Error('hash');
-      f.digest=digest;f.phase='finish';render();
-      send({cmd:'end',id:f.id,hash:digest},a);return
+      f.digest=digest;
+      if(f.earlyDone===digest){confirmed(f);return}
+      f.phase=f.offset===f.size?'receipt':'finish';
+      if(f.phase==='receipt')armReceipt(f);
+      render();
   }catch{
     if(valid()){
       cancel('tx',false,'원본을 읽거나 전송할 수 없습니다.');err('원본 파일이 변경됐거나 전송에 실패했습니다. 파일을 다시 선택하세요.');
@@ -391,15 +413,50 @@ async function pump(a,f,offset){
   }
 }
 const done=new Map();
+function armReceipt(f){f.retryCount=0;f.nextReceipt=performance.now()+2000}
+function confirmed(f){
+  if(tx!==f)return;
+  record(f,'tx',f.digest);pipe('release',f.file.key).catch(()=>{});tx=null;render();
+  note('상대방이 파일을 받고 검증했습니다.');
+}
+function checkReceipt(f,now){
+  if(!f||!link)return;
+  if(f.phase==='verify'&&now>=f.nextSaving&&f.connection===link){
+    f.nextSaving=now+4000;
+    send({cmd:'saving',id:f.id},f.connection);
+  }
+  if(f.phase==='verify'&&now-f.verifyAt>12000&&!f.slowDisk){
+    f.slowDisk=true;log('최종 파일 저장 대기 중');note('Windows에서 파일 저장을 마치는 중입니다.');
+  }
+  if((f.phase==='finish'||f.phase==='active')&&now-f.progressAt>90000){
+    shutdown('90초 동안 전송이 진행되지 않았습니다. 같은 상대에게 다시 연결해 이어받으세요.');return;
+  }
+  // A delayed or missing final progress event must not suppress receipt recovery.
+  if(f.phase==='finish'&&now-f.progressAt>4000&&now>=(f.nextProbe||0)){
+    f.nextProbe=now+8000;
+    send({cmd:'end',id:f.id,hash:f.digest});
+  }
+  if(!['tail','receipt'].includes(f.phase)||now<f.nextReceipt)return;
+  if(f.retryCount>=6){
+    shutdown('저장 확인 응답이 없습니다. 다시 연결해 전송을 재개하세요.');return;
+  }
+  f.nextReceipt=now+Math.min(12000,2000*2**f.retryCount);
+  f.retryCount++;
+  send(f===tx?{cmd:'end',id:f.id,hash:f.digest}:{cmd:'needEnd',id:f.id});
+  log('완료 확인 재시도 '+f.retryCount+'회');
+}
+setInterval(()=>{const now=performance.now();checkReceipt(rx,now);checkReceipt(tx,now)},500);
 async function finish(a,f,m){
-  f.phase='verify';render();
+  f.phase='verify';f.retryCount=0;f.verifyAt=performance.now();f.nextSaving=f.verifyAt+1000;f.connection=a;render();
   const digest=m.hash;
-  if(f.offset!==f.size||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)){cancel('rx',false,'SHA-256 불일치');err('파일 검증에 실패해 저장을 취소했습니다.');return}
+  if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)){cancel('rx',false,'SHA-256 불일치');err('파일 검증에 실패해 저장을 취소했습니다.');return}
   try{
     await f.writer.close(digest);
   }catch(e){if(rx===f){const why=e.message==='SHA-256'?'SHA-256 불일치':'저장 실패';cancel('rx',false,why);err(why+' · 파일을 저장하지 않았습니다.')}return}
   if(rx!==f)return;
-  rx=null;done.set(f.id,digest);record(f,'rx',digest);render();
+  const wait=performance.now()-f.verifyAt;
+  if(wait>=1000)log('최종 저장 소요 시간 · '+(wait/1000).toFixed(1)+'초');
+  rx=null;f.offset=f.size;if(done.size>=256)done.delete(done.keys().next().value);done.set(f.id,digest);record(f,'rx',digest);render();
   post('notice','saved',f.name+' · '+size(f.size));
   if(send({cmd:'done',id:f.id,hash:digest},a))note('검증과 저장이 완료됐습니다.');
 }
@@ -407,6 +464,10 @@ async function onPacket(a,data){
   if(typeof data!=='string'||data.length>4096)throw Error();
   const m=JSON.parse(data);
   if(!m||typeof m.id!=='string'||!/^[0-9a-f]{32}$/.test(m.id))throw Error();
+  if(m.cmd==='end'&&done.get(m.id)===m.hash&&done.has(m.id))
+    return send({cmd:'done',id:m.id,hash:m.hash},a);
+  if(m.cmd==='needEnd'&&tx?.id===m.id&&tx.digest&&['finish','receipt'].includes(tx.phase))
+    return send({cmd:'end',id:m.id,hash:tx.digest},a);
   if(m.cmd==='offer'){
     if(!Number.isSafeInteger(m.size)||m.size<0||typeof m.name!=='string'||!m.name||m.name.length>512)throw Error();
     const name=m.name.replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/[. ]+$/,'')||'file';
@@ -424,10 +485,16 @@ async function onPacket(a,data){
     return;
   }
   if(rx&&rx.id===m.id){
+    if(m.cmd==='seal'&&['active','paused','tail'].includes(rx.phase)){
+      if(!/^[a-f0-9]{64}$/.test(m.hash))throw Error();
+      rx.seal=m;
+      if(rx.offset===rx.size)return finish(a,rx,m);
+      return;
+    }
     if(m.cmd==='stop'){cancel('rx',true);note('상대방이 전송을 취소했습니다.');return}
-    if(['active','paused'].includes(rx.phase)){
+    if(['active','paused','tail'].includes(rx.phase)){
       if(m.cmd==='end')return finish(a,rx,m);
-      if(m.cmd==='pause'){rx.phase=m.v?'paused':'active';resetRate(rx);render();return}
+      if(m.cmd==='pause'&&rx.phase!=='tail'){rx.progressAt=performance.now();rx.phase=m.v?'paused':'active';resetRate(rx);render();return}
     }
   }
   if(!tx||tx.id!==m.id)return;
@@ -440,11 +507,20 @@ async function onPacket(a,data){
     log('발신 시작 · '+size(tx.size)+' / 시작점 '+size(m.offset));
     void pump(a,tx,m.offset);return;
   }
-  if(m.cmd==='ack'&&Number.isSafeInteger(m.offset)&&m.offset>=tx.offset&&m.offset<=tx.sent){
-    tx.offset=m.offset;meter('tx');return;
+  if(m.cmd==='saving'&&['finish','receipt'].includes(tx.phase)&&tx.digest){
+    tx.phase='receipt';tx.retryCount=0;tx.nextReceipt=performance.now()+8000;
+    if(!tx.saving){tx.saving=true;log('상대방이 최종 파일을 저장하는 중');render()}
+    return;
   }
-  if(m.cmd==='done'&&tx.digest&&tx.digest===m.hash){
-    record(tx,'tx',m.hash);pipe('release',tx.file.key).catch(()=>{});tx=null;render();note('상대방이 파일을 받고 검증했습니다.');
+  if(m.cmd==='ack'&&Number.isSafeInteger(m.offset)&&m.offset>=tx.offset&&m.offset<=tx.sent){
+    if(m.offset>tx.offset)tx.progressAt=performance.now();
+    tx.offset=m.offset;tx.wake?.();
+    if(tx.offset===tx.size&&tx.phase==='finish'){tx.phase='receipt';armReceipt(tx);render()}
+    meter('tx');return;
+  }
+  if(m.cmd==='done'&&typeof m.hash==='string'){
+    if(tx.digest&&tx.digest===m.hash)confirmed(tx);
+    else if(tx.sent===tx.size)tx.earlyDone=m.hash;
   }
 }
 log('준비 완료');

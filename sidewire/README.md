@@ -1,6 +1,6 @@
 # Sidewire
 
-Sidewire 1.5.0 is a two-way file transfer app for Windows 10 and 11 x64. It runs exclusively over Radmin VPN. Join the same Radmin network on both PCs. No router port forwarding or paid Sidewire service is required.
+Sidewire 1.6.0 is a two-way file transfer app for Windows 10 and 11 x64. It runs exclusively over Radmin VPN. Join the same Radmin network on both PCs. No router port forwarding or paid Sidewire service is required.
 
 - [Download Sidewire for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/77e6bc6f9be2662871ce300ec7cd6c1fd851010b/sidewire/Sidewire.msi) · MSI installer for the current user
 - [Portable EXE](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/77e6bc6f9be2662871ce300ec7cd6c1fd851010b/sidewire/Sidewire.exe) · run from a writable folder
@@ -29,6 +29,12 @@ Both editions check GitHub at startup and every four hours. **자동 업데이�
 
 **수락 없이 받기** is off by default. Enabling it also accepts Radmin connections without confirmation, including requests from other reachable members regardless of the network filter. Use it only on trusted networks. An existing connection remains open until disconnected.
 
+## Parallel transfer and completion
+
+Update both PCs to 1.6.0. The connection strip displays **TLS × 6** when all six data streams are ready. Sidewire negotiates them on the same Radmin adapter and port. If the peer runs 1.5.0 or no extra connection opens, the original TLS stream carries the file. A shared bandwidth limit still applies to all streams. Sustaining 20 MB/s requires at least 160 Mbps of usable throughput in that direction.
+
+The app distinguishes the last byte, verification, saving and the peer's receipt. It retries missing confirmations. After disconnection, keep both apps running and reconnect to resume. A leftover `.part` alone cannot restore a session. Never rename one to bypass verification.
+
 ## Radmin availability
 
 The Windows app reads names, groups and addresses exposed by the local Radmin client's accessibility tree. Only recent responses appear. Use **IP 확인** if a peer does not appear. The network selector filters the display only.
@@ -41,7 +47,7 @@ The Windows app reads names, groups and addresses exposed by the local Radmin cl
 
 ## Verification
 
-The native test exchanges 256 MiB and 64 MiB files over the Radmin TLS transport on loopback and verifies both saved files by SHA-256. It also exercises pause, disconnect and resume. Actual throughput depends on both connections, disks and the VPN path. A separate installer fixture tests signed MSI and portable updates, replacement and tray restart.
+The native test exchanges 256 MiB and 64 MiB files over the Radmin TLS transport on loopback and verifies both saved files by SHA-256. It also exercises duplex traffic, pause, disconnect and resume. Other tests omit completion messages during a 96.10 MiB transfer and simulate temporarily locked files. The optional rate limit and delayed acknowledgments apply only to QA builds. Actual throughput depends on both connections, disks and the VPN path. A separate installer fixture tests signed MSI and portable updates, replacement and tray restart.
 
 ## Credits
 

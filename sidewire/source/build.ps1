@@ -12,10 +12,12 @@ if($Test){
     if($LASTEXITCODE){throw 'Rust tests failed'}
     & cargo build --locked --release --features qa
     if($LASTEXITCODE){throw 'QA build failed'}
-    foreach ($mode in 'vpn','rate'){
+    foreach ($mode in 'vpn','rate','loss','sealonly','empty','noextra'){
         & python -X utf8 tests/native.py $mode
         if($LASTEXITCODE){throw "Native test failed, $mode"}
     }
+    & python -X utf8 tests/receipt.py
+    if($LASTEXITCODE){throw 'Receipt tests failed'}
     & python -X utf8 tests/views.py
     if($LASTEXITCODE){throw 'UI tests failed'}
 }

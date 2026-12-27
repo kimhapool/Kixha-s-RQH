@@ -14,6 +14,8 @@ pub struct Source {
     size: u64,
     pos: u64,
     hash: Sha256,
+    // Retain a bounded hash history while the read-only handle excludes writes.
+    history: std::collections::VecDeque<(u64, Sha256)>,
 }
 pub fn choose(reader: Reader, key: String) -> Result<String> {
     #[cfg(feature = "qa")]
@@ -39,6 +41,7 @@ pub fn open(reader: Reader, key: String, path: std::path::PathBuf) -> Result<Str
         size,
         pos: 0,
         hash: Sha256::new(),
+        history: Default::default(),
     });
     Ok(serde_json::json!({"name":name,"size":size}).to_string())
 }
@@ -48,6 +51,19 @@ pub fn close(reader: &Reader, key: &str) {
         slot.take();
     }
 }
+pub fn resume(reader: &Reader, key: &str, offset: u64) -> Result<String> {
+    let mut slot = reader.lock().unwrap();
+    let s = slot.as_mut().context("file")?;
+    ensure!(key == s.key && offset <= s.size, "resume");
+    while s.history.back().is_some_and(|(pos, _)| *pos > offset) {
+        s.history.pop_back();
+    }
+    let (pos, hash) = s.history.back().cloned().unwrap_or_default();
+    s.file.seek(SeekFrom::Start(pos))?;
+    s.pos = pos;
+    s.hash = hash;
+    Ok(pos.to_string())
+}
 pub fn block(reader: &Reader, key: &str, pos: u64, end: u64) -> Result<(Vec<u8>, String)> {
     let mut slot = reader.lock().unwrap();
     let s = slot.as_mut().context("file")?;
@@ -56,6 +72,7 @@ pub fn block(reader: &Reader, key: &str, pos: u64, end: u64) -> Result<(Vec<u8>,
         s.file.seek(SeekFrom::Start(0))?;
         s.hash = Sha256::new();
         s.pos = 0;
+        s.history.clear();
     }
     ensure!(pos == s.pos, "position");
     let mut data =
@@ -63,10 +80,53 @@ pub fn block(reader: &Reader, key: &str, pos: u64, end: u64) -> Result<(Vec<u8>,
     s.file.read_exact(&mut data)?;
     s.hash.update(&data);
     s.pos += data.len() as u64;
+    if !data.is_empty()
+        && (s.pos == s.size || s.pos - s.history.back().map_or(0, |v| v.0) >= 1048576)
+    {
+        if s.history.len() == 64 {
+            s.history.pop_front();
+        }
+        s.history.push_back((s.pos, s.hash.clone()));
+    }
     let digest = if s.pos == s.size {
         hex::encode(s.hash.clone().finalize())
     } else {
         String::new()
     };
     Ok((data, digest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resumes_at_latest_confirmed_prefix() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("source");
+        let bytes = (0..3 * 1048576 + 73)
+            .map(|i| (i % 251) as u8)
+            .collect::<Vec<_>>();
+        std::fs::write(&path, &bytes)?;
+        let reader = Reader::default();
+        open(reader.clone(), "key".into(), path)?;
+        let size = bytes.len() as u64;
+        let mut pos = 0;
+        for _ in 0..3 {
+            pos += block(&reader, "key", pos, size)?.0.len() as u64;
+        }
+        assert_eq!(resume(&reader, "key", 1048576 + 51)?, "1048576");
+        block(&reader, "key", 1048576, 1048576 + 51)?;
+        pos = 1048576 + 51;
+        let expected = hex::encode(Sha256::digest(&bytes));
+        while pos < size {
+            let (data, digest) = block(&reader, "key", pos, size)?;
+            pos += data.len() as u64;
+            if pos == size {
+                assert_eq!(digest, expected);
+            }
+        }
+        assert_eq!(resume(&reader, "key", size)?, size.to_string());
+        assert_eq!(block(&reader, "key", size, size)?.1, expected);
+        Ok(())
+    }
 }

@@ -14,7 +14,7 @@ export function pulse($,read){
    if(t-lastSample<400)return;
    rates=jobs.map((f,i)=>{
      const prev=previous[i];previous[i]=f?{id:f.id,pos:f.offset}:null;
-     if(f?.phase!=='active'||!prev||f.id!==prev.id)return 0;
+     if(!['active','finish'].includes(f?.phase)||!prev||f.id!==prev.id)return 0;
      return Math.max(0,(f.offset-prev.pos)/(t-lastSample)/1000)
    });
    lastSample=t;data.push({t,rates});while(data[0]?.t<t-121000)data.shift();

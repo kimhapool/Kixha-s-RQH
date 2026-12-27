@@ -1,6 +1,17 @@
 import sys,os,subprocess,time,pathlib,hashlib,tempfile
 base=pathlib.Path(__file__).resolve().parents[2]
 if 'rate' in sys.argv:os.environ['SIDEWIRE_QA_RATE']='1'
+short=any(m in sys.argv for m in ['loss','limit','noextra','sealonly','empty','big'])
+if short:os.environ['SIDEWIRE_QA_SHORT']='1'
+sizes=[100768154,8388609] if short else [256*1048576,64*1048576]
+if 'empty' in sys.argv:sizes=[0,1]
+if 'big' in sys.argv:sizes=[2_500_000_000,8388609]
+def blocks(n):
+    # Distinct blocks also detect an accidental lane reordering.
+    for i in range((n+262143)//262144):
+        yield bytes([i%251])*min(262144,n-i*262144)
+for option in ('single','limit','delay','loss','noextra','sealonly'):
+    if option in sys.argv:os.environ['SIDEWIRE_QA_'+option.upper()]='1'
 exe=base/'target/release/sidewire.exe'
 with tempfile.TemporaryDirectory(dir=base) as tmp:
  paths=[pathlib.Path(tmp)/x for x in 'ab']
@@ -9,9 +20,9 @@ with tempfile.TemporaryDirectory(dir=base) as tmp:
     p.mkdir()
     if role=='b':(p/'auto.enabled').touch()
     with (p/('sample.bin' if role=='a' else 'b.bin')).open('wb') as f:
-        data=bytes(i%251 for i in range(1048576))
-        for _ in range(256 if role=='a' else 64):f.write(data)
-    procs.append(subprocess.Popen([exe],env={**os.environ,'SIDEWIRE_QA_ROLE':role,'SIDEWIRE_QA_ROOT':str(p)},creationflags=subprocess.CREATE_NO_WINDOW))
+        for block in blocks(sizes[role=='b']):f.write(block)
+    program=base/'outputs/legacy.exe' if 'legacy-'+role in sys.argv else exe
+    procs.append(subprocess.Popen([program],env={**os.environ,'SIDEWIRE_QA_BYTES':','.join(map(str,sizes)),'SIDEWIRE_QA_ROLE':role,'SIDEWIRE_QA_ROOT':str(p)},creationflags=subprocess.CREATE_NO_WINDOW))
  try:
     for _ in range(145):
         if all(t.poll()!=None for t in procs):break
@@ -27,8 +38,16 @@ with tempfile.TemporaryDirectory(dir=base) as tmp:
  for i,p in enumerate(paths):
     received=p/'received'/(['b.bin','sample.bin'][i])
     h=hashlib.sha256()
-    block=bytes(n%251 for n in range(1048576))
-    for _ in range([64,256][i]):h.update(block)
+    for block in blocks(sizes[1-i]):h.update(block)
+    log=(p/'run.log').read_text('utf8')
+    if 'sealonly' in sys.argv:
+        assert 'omit end' in log and '완료 확인 재시도' not in log,log
+    if 'loss' in sys.argv:
+        assert 'omit seal' in log and 'omit end' in log and 'omit done' in log and '완료 확인 재시도' in log,log
+    if not any(arg.startswith('legacy') for arg in sys.argv):
+        if 'single' in sys.argv or 'noextra' in sys.argv:assert 'TLS ×' not in log
+        else:assert 'TLS ×' in log
+    assert not list((p/'received').glob('*.part'))
     with received.open('rb') as f:assert hashlib.file_digest(f,'sha256').digest()==h.digest()
     if 'rate' in sys.argv:
         duplicate=received.with_name(received.stem+' (1)'+received.suffix)

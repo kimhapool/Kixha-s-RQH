@@ -74,7 +74,12 @@ pub async fn serve(
     let mut manual = HashSet::new();
     let mut reads = JoinSet::new();
     let mut checks = JoinSet::new();
-    let mut active = None::<(String, mpsc::Sender<Command>)>;
+    let mut active = None::<(
+        String,
+        mpsc::Sender<Command>,
+        Ip,
+        mpsc::Sender<crate::lanes::Extra>,
+    )>;
     let mut recent = HashMap::<Ip, Instant>::new();
     let mut clock = interval(Duration::from_millis(4500));
     let mut buf = [0; 256];
@@ -129,15 +134,24 @@ pub async fn serve(
         },
         Ok((socket,addr))=tcp.accept()=>{
         let std::net::IpAddr::V4(ip)=addr.ip() else{continue};
-        if !card.allows(ip)||handshakes.len()>=4{continue}
+        if !card.allows(ip)||handshakes.len()>=8{continue}
         let cfg=tls.clone();handshakes.spawn(async move{(ip,timeout(Duration::from_secs(10),channel::accept(socket,cfg)).await)});
         },
-        Some(Ok((ip,Ok(Ok(mut stream)))))=handshakes.join_next()=>{
+        Some(Ok((ip,Ok(Ok(accepted)))))=handshakes.join_next()=>{
+        let mut stream=match accepted{
+            crate::lanes::Incoming::Main(s)=>s,
+            crate::lanes::Incoming::Side(extra)=>{
+                if let Some((_,_,peer,box_tx))=&active{
+                    if *peer==ip{let _=box_tx.try_send(extra);}
+                }
+                continue
+            }
+        };
         if active.is_some(){use tokio::io::AsyncWriteExt;let _=timeout(Duration::from_secs(1),stream.write_u8(2)).await;continue}
         connection=Some((ip,pin.clone(),Some(stream)));
         },
         Some(result)=sessions.join_next()=>{
-        if let Some((id,_))=active.take(){
+        if let Some((id,..))=active.take(){
         let reason=match result{Ok(Err(e))=>format!("연결 종료 · {e}"),_=>"연결 종료".into()};
         ev.post("ended",format!("{id}|{reason}"));clock.reset_immediately()
         }
@@ -155,11 +169,11 @@ pub async fn serve(
         }else{ev.post("error","현재 연결할 수 없습니다. 목록을 새로고침하세요.".into())}
         None
         },
-        Command::Text(op,sid,_) if op=="hang"=>{if active.as_ref().is_some_and(|(id,_)|id==sid){sessions.abort_all()}continue},
+        Command::Text(op,sid,_) if op=="hang"=>{if active.as_ref().is_some_and(|(id,..)|id==sid){sessions.abort_all()}continue},
         Command::Text(_,sid,_)|Command::Data(sid,_)=>Some(sid)
         };
         if let Some(sid)=id{
-        if let Some((_,sink))=active.as_ref().filter(|(id,_)|id==sid){let _=sink.send(cmd).await;}
+        if let Some((_,sink,..))=active.as_ref().filter(|(id,..)|id==sid){let _=sink.send(cmd).await;}
         continue
         }
         }
@@ -168,13 +182,15 @@ pub async fn serve(
             let mut session = ev.clone();
             session.id = crate::nonce();
             let (out, commands) = mpsc::channel(12);
-            active = Some((session.id.clone(), out));
+            let (box_tx, box_rx) = mpsc::channel(crate::lanes::COUNT);
+            active = Some((session.id.clone(), out, ip, box_tx));
             sessions.spawn(channel::run(
                 card,
                 ip,
                 fp,
                 stream,
                 commands,
+                box_rx,
                 session,
                 disk.clone(),
             ));

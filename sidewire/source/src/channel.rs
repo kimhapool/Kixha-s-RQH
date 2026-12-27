@@ -1,3 +1,4 @@
+use crate::lanes::{self, Extra, Incoming};
 use crate::{
     disk::Storage,
     roster::Card,
@@ -79,32 +80,87 @@ pub fn server() -> Result<(String, TlsAcceptor)> {
         .with_single_cert(vec![cert], key.into())?;
     Ok((pin, TlsAcceptor::from(Arc::new(config))))
 }
-type Stream = TlsStream<TcpStream>;
-pub async fn accept(tcp: TcpStream, tls: TlsAcceptor) -> Result<Stream> {
+pub type Stream = TlsStream<TcpStream>;
+fn tune(tcp: &TcpStream) -> Result<()> {
     tcp.set_nodelay(true)?;
+    // Keep receive-window autotuning, give each outgoing socket room for a high RTT.
+    use std::os::windows::io::AsRawSocket;
+    use windows::Win32::Networking::WinSock::{SO_SNDBUF, SOCKET, SOL_SOCKET, setsockopt};
+    unsafe {
+        let _ = setsockopt(
+            SOCKET(tcp.as_raw_socket() as usize),
+            SOL_SOCKET,
+            SO_SNDBUF,
+            Some(&(2i32 * 1024 * 1024).to_ne_bytes()),
+        );
+    }
+    Ok(())
+}
+pub async fn accept(tcp: TcpStream, tls: TlsAcceptor) -> Result<Incoming> {
+    tune(&tcp)?;
     let mut ssl = tls.accept(tcp).await?;
     let mut hello = [0; 6];
     ssl.read_exact(&mut hello).await?;
-    ensure!(&hello == b"SW-RV1", "protocol");
-    Ok(ssl.into())
+    if &hello == b"SW-RV1" {
+        return Ok(Incoming::Main(ssl.into()));
+    }
+    ensure!(&hello == b"SW-RV2", "protocol");
+    let slot = ssl.read_u8().await? as usize;
+    ensure!(slot < lanes::COUNT, "slot");
+    let mut token = [0u8; 32];
+    ssl.read_exact(&mut token).await?;
+    Ok(Incoming::Side(Extra {
+        slot,
+        token,
+        stream: ssl.into(),
+    }))
 }
-async fn connect(card: Card, ip: Ip, pin: String) -> Result<Stream> {
+async fn secure(card: Card, ip: Ip, pin: String) -> Result<Stream> {
     let tcp = TcpSocket::new_v4()?;
     card.restrict(&tcp, false)?;
     tcp.bind((card.ip, 0).into())?;
     let stream = tcp.connect((ip, PORT).into()).await?;
-    stream.set_nodelay(true)?;
+    tune(&stream)?;
     let config = rustls::ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pinned(pin)))
         .with_no_client_auth();
-    let mut ssl = TlsConnector::from(Arc::new(config))
+    let ssl = TlsConnector::from(Arc::new(config))
         .connect(ServerName::try_from("Sidewire")?, stream)
         .await?;
+    Ok(ssl.into())
+}
+pub async fn join_lane(
+    card: Card,
+    ip: Ip,
+    pin: String,
+    slot: usize,
+    token: [u8; 32],
+) -> Result<Extra> {
+    #[cfg(feature = "qa")]
+    if std::env::var_os("SIDEWIRE_QA_NOEXTRA").is_some() {
+        bail!("QA blocked extra socket")
+    }
+    let mut stream = secure(card, ip, pin).await?;
+    stream.write_all(b"SW-RV2").await?;
+    stream.write_u8(slot as u8).await?;
+    stream.write_all(&token).await?;
+    stream.flush().await?;
+    let mut ok = [0u8; 2];
+    stream.read_exact(&mut ok).await?;
+    ensure!(&ok == b"OK", "lane handshake");
+    Ok(Extra {
+        slot,
+        token,
+        stream,
+    })
+}
+async fn connect(card: Card, ip: Ip, pin: String) -> Result<Stream> {
+    let mut ssl = secure(card, ip, pin).await?;
     ssl.write_all(b"SW-RV1").await?;
     ssl.flush().await?;
-    Ok(ssl.into())
+    Ok(ssl)
 }
 pub async fn run(
     card: Card,
@@ -112,6 +168,7 @@ pub async fn run(
     pin: String,
     incoming: Option<Stream>,
     mut input: mpsc::Receiver<Command>,
+    mailbox: lanes::Mailbox,
     ev: Events,
     disk: Storage,
 ) -> Result<()> {
@@ -147,8 +204,33 @@ pub async fn run(
     } else {
         (other, mine)
     };
-    let token = pin + &hex::encode_upper(first) + &hex::encode_upper(second);
+    let token = pin.clone() + &hex::encode_upper(first) + &hex::encode_upper(second);
     let short = hex::encode_upper(Sha256::digest(token.as_bytes()));
+    // Both nonces were exchanged only inside the accepted primary TLS session.
+    let mut secret = [0u8; 32];
+    secret[..16].copy_from_slice(&first);
+    secret[16..].copy_from_slice(&second);
+    let caps = serde_json::json!({"cmd":"lanes","id":hex::encode(first)}).to_string();
+    let parallel = true;
+    #[cfg(feature = "qa")]
+    let parallel = parallel && std::env::var_os("SIDEWIRE_QA_SINGLE").is_none();
+    if inbound && parallel {
+        s.write_u8(2).await?;
+        s.write_u16(caps.len() as u16).await?;
+        s.write_all(caps.as_bytes()).await?;
+        s.flush().await?;
+    }
+    let (pool, mut outgoing, mut incoming) = lanes::new();
+    let (enable, enabled) = tokio::sync::oneshot::channel();
+    let mut enable = Some(enable);
+    let route = lanes::Route {
+        card,
+        ip,
+        pin,
+        server: inbound,
+        token: secret,
+        ev: ev.clone(),
+    };
     ev.post("connected", format!("{ip}|{}", &short[..8]));
     let (mut reader, mut writer) = tokio::io::split(s);
     let read = async {
@@ -162,15 +244,30 @@ pub async fn run(
             if head == [0; 3] {
                 continue;
             }
-            ensure!(
-                n > 0 && ((head[0] == 1 && n <= 32768) || (head[0] == 2 && n <= 8192)),
-                "frame"
-            );
-            let data = &mut buf[..n];
-            timeout(Duration::from_secs(60), reader.read_exact(data)).await??;
-            if head[0] == 2 {
-                ev.post("text", std::str::from_utf8(data)?.to_string());
+            let stripe;
+            let data: &[u8] = if head[0] == 3 {
+                stripe = incoming.block(n).await?;
+                &stripe
             } else {
+                ensure!(
+                    n > 0 && ((head[0] == 1 && n <= 32768) || (head[0] == 2 && n <= 8192)),
+                    "frame"
+                );
+                timeout(Duration::from_secs(60), reader.read_exact(&mut buf[..n])).await??;
+                if head[0] == 2 {
+                    let msg = std::str::from_utf8(&buf[..n])?;
+                    if !inbound && msg == caps {
+                        if parallel && let Some(start) = enable.take() {
+                            let _ = start.send(());
+                        }
+                    } else {
+                        ev.post("text", msg.to_owned())
+                    }
+                    continue;
+                }
+                &buf[..n]
+            };
+            {
                 let mut state = disk.lock().unwrap();
                 if let Some(f) = state.as_mut().filter(|f| f.session == ev.id) {
                     let pos = f
@@ -192,18 +289,60 @@ pub async fn run(
         Ok::<(), anyhow::Error>(())
     };
     let write = async {
+        #[cfg(feature = "qa")]
+        let (mut omit_end, mut omit_done) = (
+            std::env::var_os("SIDEWIRE_QA_LOSS").is_some(),
+            std::env::var_os("SIDEWIRE_QA_LOSS").is_some(),
+        );
+        #[cfg(feature = "qa")]
+        let mut omit_seal = omit_end;
+        #[cfg(feature = "qa")]
+        if std::env::var_os("SIDEWIRE_QA_SEALONLY").is_some() {
+            omit_end = true
+        }
         let mut frames = Vec::with_capacity(1050000);
         loop {
             frames.clear();
             match timeout(Duration::from_secs(10), input.recv()).await {
                 Err(_) => frames.extend_from_slice(&[0, 0, 0]),
                 Ok(Some(Command::Text(op, _, msg))) if op == "text" => {
+                    #[cfg(feature = "qa")]
+                    {
+                        if omit_seal && msg.contains(r#""cmd":"seal""#) {
+                            omit_seal = false;
+                            ev.post("test", "omit seal".into());
+                            continue;
+                        }
+                        if omit_end && msg.contains(r#""cmd":"end""#) {
+                            omit_end = false;
+                            ev.post("test", "omit end".into());
+                            continue;
+                        }
+                        if omit_done && msg.contains(r#""cmd":"done""#) {
+                            omit_done = false;
+                            ev.post("test", "omit done".into());
+                            continue;
+                        }
+                    }
                     ensure!(!msg.is_empty() && msg.len() <= 8192, "metadata");
                     frames.push(2);
                     frames.extend_from_slice(&(msg.len() as u16).to_be_bytes());
                     frames.extend_from_slice(msg.as_bytes())
                 }
                 Ok(Some(Command::Data(_, data))) => {
+                    if outgoing.active() {
+                        for part in data.chunks(lanes::PIECE) {
+                            let descriptor = outgoing.queue(part).await?;
+                            timeout(Duration::from_secs(30), async {
+                                writer.write_all(&descriptor).await?;
+                                writer.flush().await
+                            })
+                            .await??;
+                        }
+                        continue;
+                    }
+                    #[cfg(feature = "qa")]
+                    lanes::model_link(data.len()).await;
                     for part in data.chunks(32768) {
                         frames.push(1);
                         frames.extend_from_slice(&(part.len() as u16).to_be_bytes());
@@ -222,5 +361,5 @@ pub async fn run(
         #[allow(unreachable_code)]
         Ok::<(), anyhow::Error>(())
     };
-    tokio::select! {res=read=>res,res=write=>res}
+    tokio::select! {res=read=>res,res=write=>res,res=pool.run(route,mailbox,enabled)=>res}
 }
