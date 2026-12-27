@@ -31,7 +31,7 @@ header{height:68px;flex:none;gap:1px;app-region:drag}header button,header input,
 #crumbs{display:flex;align-items:center;overflow:hidden;gap:1px;margin-left:6px;margin-right:24px}
 #crumbs>svg{width:14px;color:#94a8c8}#crumbs button{padding:0 7px;color:#bdcbe5;max-width:34%;font-size:13px}
 #crumbs button:last-child{color:white;max-width:65%;font-weight:600}
-.search,.field,select{border-radius:11px;box-shadow:inset 0 0 0 1px #d5ebff29;background:#05112c52;padding:0 12px;height:36px}
+.search,.field,select{border-radius:13px;box-shadow:inset 0 0 0 1px #d5ebff29;background:#05112c52;padding:0 12px;height:36px}
 .search{gap:8px;width:clamp(158px,18vw,252px);color:#c6d5f0;flex:none}.search input{width:100%;color:white;outline:none;font-size:13px}
 .search:focus-within,.field:focus{box-shadow:0 0 0 2px #7bbcff99;background:#0c1734ac}
 .glass{position:relative;min-height:0;flex:1;display:flex;flex-direction:column;border-radius:22px;background:linear-gradient(145deg,#263652b5,#111b30d9 45%,#181c35c9);backdrop-filter:blur(38px) saturate(145%);box-shadow:inset 0 1px #f2fbff55,inset 0 0 0 1px #c7e1ff28,0 16px 45px #03081b4d;overflow:hidden}
@@ -56,7 +56,7 @@ header{height:68px;flex:none;gap:1px;app-region:drag}header button,header input,
 .check{position:absolute;top:8px;right:8px;display:none;border-radius:50%;width:19px;height:19px;align-items:center;justify-content:center;background:#111c3080;box-shadow:inset 0 0 0 1px #cae3ff66}
 .sel .check,.file:hover .check{display:flex}.sel .check{background:#458cff}.check svg.ico{width:13px;stroke-width:3}
 .file.row,#columns.visible{display:grid;grid-template-columns:minmax(120px,1fr) 100px 115px 145px;gap:12px;text-align:left}
-.file.row{padding:0 13px;height:42px;width:100%;border-radius:8px;font-size:13.5px}.row .art{width:34px;height:29px;margin-right:10px}.row .name{flex:1}
+.file.row{padding:0 13px;height:42px;width:100%;border-radius:11px;font-size:13.5px}.row .art{width:34px;height:29px;margin-right:10px}.row .name{flex:1}
 .row .paper:before{border-radius:3px}.row .paper:after{border-radius:0 0 0 2px}
 .row .check{position:relative;inset:auto;margin-right:10px;width:16px;height:16px;display:flex;flex:none}
 #columns{display:none;padding:0 32px 6px;border-bottom:1px solid var(--line);margin-bottom:6px}
@@ -73,7 +73,7 @@ header{height:68px;flex:none;gap:1px;app-region:drag}header button,header input,
 .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;text-align:center;color:var(--muted);height:100%;min-height:120px;overflow-wrap:anywhere}
 .empty svg.ico{width:44px;height:44px;color:#87b8ef;stroke-width:1.25}
 dialog,#menu,#toast{border:none;color:inherit;background:linear-gradient(135deg,#283753f5,#131b30f5 70%);box-shadow:inset 0 1px #ffffff50,inset 0 0 0 1px #a2cfff32,0 24px 85px #030616aa;backdrop-filter:blur(32px)}
-dialog{padding:0;border-radius:22px;width:min(720px,92vw);max-height:92vh;overflow:hidden}
+dialog{padding:0;border-radius:24px;width:min(720px,92vw);max-height:92vh;overflow:hidden}
 dialog[open]{display:flex;flex-direction:column;animation:rise .19s cubic-bezier(.22,.8,.3,1)}
 dialog::backdrop{background:#03091d85;backdrop-filter:blur(4px)}
 @keyframes rise{from{opacity:0;transform:translateY(8px) scale(.985)}}
@@ -96,7 +96,7 @@ input:checked{background:#377dfa}input:checked:before{transform:translateX(17px)
 .credits div{margin:28px 0 12px;font-size:13px}.credits small{font-size:12px}
 .job{padding:17px 0;border-bottom:1px solid var(--line)}.job:last-child{border:0}.job .meter{height:7px;margin:12px 0}.stat{margin:6px 0 0;gap:9px;color:#c2d0ec;font-size:13px;flex-wrap:wrap}
 .job .cut{max-width:100%}.good{color:#72ead1}.warn{color:#ffb296}.blue{color:var(--hot)}details{padding:10px 0;font-size:13px;overflow-wrap:anywhere;user-select:text}summary{cursor:pointer}
-#menu{display:none;position:fixed;border-radius:15px;padding:6px;min-width:180px;z-index:5}
+#menu{display:none;position:fixed;border-radius:18px;padding:6px;min-width:180px;z-index:5}
 #menu button{justify-content:flex-start;width:100%;padding:0 12px;font-size:13px}
 #toast{position:fixed;bottom:102px;left:50%;transform:translateX(-50%);border-radius:15px;padding:13px 20px;z-index:9;max-width:72%;overflow-wrap:anywhere;user-select:text}#toast:empty{display:none}
 #drop{display:none;position:fixed;inset:20px;z-index:11;background:#0e1d3bef;border-radius:20px;place-items:center;border:2px dashed #7acfff;font-size:22px;pointer-events:none}
@@ -107,14 +107,14 @@ input:checked{background:#377dfa}input:checked:before{transform:translateX(17px)
 /* Two native appearances. Keep the file canvas quiet and concentrate glass on controls. */
 body{--surface:#212226;--pane:#353639;--ink:#f1f2f5;--mute:#aaadb6;--accent:#69aeff;--focus:#3295ff;--chrome:#303136;--lens:#ffffff0f;--edge:#ffffff22;--highlight:#ffffff30;--hover:#ffffff12;--blue:#1884ee;--selected:#328eff38;--shadow:#0003;--text:var(--ink);--muted:var(--mute);--hot:var(--accent);--line:var(--edge);color:var(--ink);background:var(--surface);font-size:14px;letter-spacing:-.012em}
 body.light{color-scheme:light;--surface:#fff;--pane:#f7f8fa;--ink:#1e2025;--mute:#646974;--accent:#0066d4;--focus:#1683f9;--chrome:#f7f8fa;--lens:#ffffff82;--edge:#18264020;--highlight:#ffffffea;--hover:#3449630d;--blue:#087af4;--selected:#1683ff26;--shadow:#122a4818}
-button{transition:background .13s,color .13s;border-radius:8px;color:inherit}
+button{transition:background .13s,color .13s;border-radius:10px;color:inherit}
 button:hover{background-color:var(--hover)}button:active{background-color:var(--selected)}
 button:disabled{opacity:.38}
-#rail{margin:8px 0 8px 8px;border-radius:21px;isolation:isolate;overflow:hidden;padding:0 10px 8px;width:216px;background:radial-gradient(ellipse 110% 50% at 10% 20%,#8899c016,transparent),radial-gradient(ellipse 200% 60% at 10% 112%,#518ebb3a,transparent),linear-gradient(136deg,#35373d,#2a2c31 50%,#27292c);box-shadow:inset 0 1px 1px var(--highlight),inset 0 0 0 1px #ffffff13,0 2px 10px #0002}
+#rail{margin:8px 0 8px 8px;border-radius:23px;isolation:isolate;overflow:hidden;padding:0 10px 8px;width:216px;background:radial-gradient(ellipse 110% 50% at 10% 20%,#8899c016,transparent),radial-gradient(ellipse 200% 60% at 10% 112%,#518ebb3a,transparent),linear-gradient(136deg,#35373d,#2a2c31 50%,#27292c);box-shadow:inset 0 1px 1px var(--highlight),inset 0 0 0 1px #ffffff13,0 2px 10px #0002}
 .light #rail{background:radial-gradient(ellipse 110% 45% at 3% 95%,#bbddff80,transparent),radial-gradient(ellipse 70% 53% at 105% 82%,#f9c9bf50,transparent),linear-gradient(150deg,#eaedf3,#f5f6f8 60%,#edf2f6);box-shadow:inset 0 1px 1px white,inset 0 0 0 1px #3c4f6e12,0 2px 12px #1f344412}
 #rail .brand{height:59px;font-size:19px;gap:9px;padding-left:11px}
 .brand img{width:30px;height:30px;filter:drop-shadow(0 2px 4px #3373cc26)}
-#rail button,.quick button{min-height:33px;margin:2px 0;gap:10px;padding:1px 11px;color:var(--ink);font-size:13.5px;font-weight:450;border-radius:9px}
+#rail button,.quick button{min-height:33px;margin:2px 0;gap:10px;padding:1px 11px;color:var(--ink);font-size:13.5px;font-weight:450;border-radius:11px}
 #rail button svg,.quick button svg{color:var(--accent);width:17px;height:17px}
 #rail button.active,.quick button.active{background:#8f9cb52e;color:var(--ink);box-shadow:none;font-weight:570}
 .light #rail button.active,.light .quick button.active{background:#637da621}
@@ -148,11 +148,11 @@ h1{font-size:23px;letter-spacing:-.035em;font-weight:650}
 #files{margin:0;padding:8px 10px 6px}
 .file.tile{padding:9px 4px;gap:5px}
 .file:hover,.file.sel{box-shadow:none;background:transparent}
-.file.tile .art{width:85px;height:70px;padding:3px 6px;border-radius:10px;filter:none}
+.file.tile .art{width:85px;height:70px;padding:3px 6px;border-radius:13px;filter:none}
 .art>svg:not(.ico){filter:drop-shadow(0 2px 2px #062e611c)}
 .file.tile:hover .art{background:var(--hover)}
 .file.tile.sel .art{background:var(--selected);box-shadow:0 0 0 1px #3694ff30}
-.file.tile .name{text-shadow:none;padding:0 5px;border-radius:5px;line-height:18px;font-size:13px;font-weight:430}
+.file.tile .name{text-shadow:none;padding:0 5px;border-radius:7px;line-height:18px;font-size:13px;font-weight:430}
 .tile.sel .name{background:var(--blue);color:white}
 .shell{width:48px;height:48px;object-fit:contain;pointer-events:none}
 .shell.photo{width:auto;height:auto;max-width:73px;max-height:60px;box-shadow:0 1px 4px #010c2130;border:2px solid #fff;border-radius:3px}
@@ -182,7 +182,7 @@ dialog::backdrop{background:#030b1e30;backdrop-filter:blur(2px)}
 dialog .titlebar>svg{color:var(--accent)}
 .titlebar h2{font-size:19px}
 .field,select{background:var(--lens);box-shadow:inset 0 0 0 1px var(--edge)}
-select{font-size:13px;border-radius:10px}option{background:var(--pane);color:var(--ink)}
+select{font-size:13px;border-radius:12px}option{background:var(--pane);color:var(--ink)}
 nav button{color:var(--mute)}nav .on{color:var(--ink);background:var(--selected)}
 .stat,.line small{color:var(--mute)}.line svg{color:var(--accent)}
 .quick{background:var(--hover)}.quick button{font-size:13px}

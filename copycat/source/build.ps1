@@ -1,4 +1,4 @@
-param([string]$Version='1.0.1',[switch]$Test,[switch]$Sign)
+param([string]$Version='1.0.2',[switch]$Test,[switch]$Sign)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if ($Test) {
@@ -66,4 +66,3 @@ if($Sign){
   [ordered]@{version=$Version;sha256=$sha;signature=[Convert]::ToBase64String($signature)} | ConvertTo-Json | Set-Content dist\update.json -Encoding utf8
  }finally{$rsa.Dispose();$key.Dispose()}
 }
-
