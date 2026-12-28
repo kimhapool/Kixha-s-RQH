@@ -78,6 +78,7 @@ sealed partial class MainWindow : Form
         Shown += async (_, _) => { _ = Listen(); await Init(); };
         FormClosing += (_, e) =>
         {
+            if (enlargement != null) { enlargement.Cancel(); e.Cancel = true; return; }
             if (saving) { e.Cancel = true; return; }
             if (editing && !closing && ready && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Send(new { type = "quit" }); return; }
             closing = true;
@@ -140,7 +141,12 @@ sealed partial class MainWindow : Form
             var uri = new Uri(e.Request.Uri); if (uri.GetLeftPart(UriPartial.Authority) + "/" != origin) throw new IOException();
             string path = uri.AbsolutePath.TrimStart('/');
             Stream stream; string type;
-            if (path.StartsWith("img/") || path.StartsWith("thumb/"))
+            if (path == pendingImage && enlargedPng != null)
+            {
+                stream = new MemoryStream(enlargedPng, writable: false);
+                type = "image/png"; enlargedPng = null; pendingImage = null;
+            }
+            else if (path.StartsWith("img/") || path.StartsWith("thumb/"))
             {
                 var pair = path.Split('/');
                 (stream, type) = await Photo(pair[1], pair[0] == "thumb");

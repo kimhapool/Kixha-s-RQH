@@ -51,6 +51,88 @@ async function run() {
       settingsPage();
       dismiss();
     });
+    // Cover mode must never tile or expose the base, even when rotated
+    // and panned to the maximum offset. Test both orientations.
+    await click("tab7");
+    await page.locator("#patternFile").setInputFiles({
+      name: "긴_파일명_".repeat(18) + "표면.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        await page.evaluate(() => {
+          const tile = canvas(128, 27),
+            g = ctx(tile);
+          g.fillStyle = "red";
+          g.fillRect(0, 0, 64, 27);
+          g.fillStyle = "blue";
+          g.fillRect(64, 0, 64, 27);
+          return tile.toDataURL().split(",")[1];
+        }),
+        "base64",
+      ),
+    });
+    await page.waitForFunction(() => !!pattern());
+    assert.equal(await read("pattern().repeat"), 2);
+    assert(await read("tools.clientWidth===tools.scrollWidth"));
+    await click("shape1");
+    const probe = await page.evaluate(() => {
+      const op = pattern(),
+        results = [];
+      op.light = 0;
+      for (const ratio of [
+        [0.1, 0.1, 0.8, 0.8],
+        [0.4, 0.1, 0.2, 0.8],
+      ])
+        for (const projection of [0, 1, 2])
+          for (const turn of [0, 33, 90, -159]) {
+            Object.assign(op, {
+              rect: ratio,
+              turn,
+              projection,
+              dx: turn ? 2 : 0,
+              dy: turn ? -2 : 0,
+            });
+            const c = renderImage(320),
+              d = ctx(c).getImageData(0, 0, 320, 180).data;
+            let holes = 0,
+              leaks = 0,
+              changes = 0,
+              last;
+            for (let y = 0; y < 180; y++)
+              for (let x = 0; x < 320; x++) {
+                const i = (y * 320 + x) * 4,
+                  filled = d[i] + d[i + 2] > 100;
+                const inside =
+                  x + 0.5 >= ratio[0] * 320 &&
+                  x + 0.5 < (ratio[0] + ratio[2]) * 320 &&
+                  y >= 18 &&
+                  y < 162;
+                if (inside && !filled) holes++;
+                if (!inside && filled) leaks++;
+                if (inside && y === 90 && !turn) {
+                  const color = d[i] > d[i + 2];
+                  if (last !== undefined && last !== color) changes++;
+                  last = color;
+                }
+              }
+            results.push([holes, leaks, turn ? 0 : changes]);
+          }
+      return results;
+    });
+    assert(
+      probe.length === 24 &&
+        probe.every(
+          ([holes, leaks, changes]) => !holes && !leaks && changes <= 1,
+        ),
+      JSON.stringify(probe),
+    );
+    await click("repeat1");
+    await click("undo");
+    assert.equal(await read("pattern().repeat"), 2);
+    await click("removePattern");
+    await read("historyBack=[];historyNext=[];syncHistory()");
+    console.log(
+      "PASS 24 cover cases, two region shapes, rotation, pan, long name, undo",
+    );
     await click("tab4");
     await page.locator("#text").fill("선명한 글자");
     await key("Control+s");

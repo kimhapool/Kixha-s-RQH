@@ -252,7 +252,8 @@ function renderImage(limit, extra = null, exporting = false) {
   const out = canvas(width, height),
     g = ctx(out);
   const base = stages[0];
-  let background = photo;
+  const source = state.ai ? studio.assets.get(state.ai) : photo;
+  let background = source;
   if (state.a.some(Boolean) || (state.filter && state.strength)) {
     // Keep detail filters in source pixels even for small photos enlarged for export.
     const k = exporting
@@ -268,22 +269,28 @@ function renderImage(limit, extra = null, exporting = false) {
             ),
           ),
         );
-    background = drawScaled(photo, sourceW * k, sourceH * k);
+    const detail = source.naturalWidth / sourceW;
+    const ratio = exporting
+      ? detail
+      : Math.min(detail, Math.max(k, limit / Math.max(sourceW, sourceH)));
+    background = drawScaled(source, sourceW * ratio, sourceH * ratio);
     adjust(background, state.a, state.filter, state.strength);
   }
   g.imageSmoothingQuality = "high";
   g.setTransform(base.map);
   g.drawImage(background, 0, 0, sourceW, sourceH);
   g.resetTransform();
-  if (background !== photo) background.width = 1;
+  if (background !== source) background.width = 1;
   let layer;
   for (const stage of stages) {
     if (!stage.marks.length) continue;
     layer ??= canvas(width, height);
     const ink = ctx(layer);
     ink.clearRect(0, 0, width, height);
-    for (const mark of stage.marks)
-      paint(ink, mark, stage.map, out, stage.w, stage.h);
+    for (const mark of stage.marks) {
+      if (mark.type === "wrap") paintPattern(ink, mark, stage, out);
+      else paint(ink, mark, stage.map, out, stage.w, stage.h);
+    }
     g.drawImage(layer, 0, 0);
   }
   if (layer) layer.width = 1;

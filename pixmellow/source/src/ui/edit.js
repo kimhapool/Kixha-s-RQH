@@ -22,7 +22,17 @@ let sourceW = 0,
 const tools = $("#tools"),
   preview = $("#preview"),
   surface = $("#gestures");
-const tabs = ["조정", "필터", "자르기", "그리기", "텍스트", "모자이크", "크기"];
+const tabs = [
+  "조정",
+  "필터",
+  "자르기",
+  "그리기",
+  "텍스트",
+  "모자이크",
+  "크기",
+  "표면",
+  "AI 확대",
+];
 const seg = (choices, key, value) =>
   '<div class="seg">' +
   choices
@@ -64,6 +74,7 @@ function beginEdit() {
   if (!valid || editor || busy) return;
   stopPlayback();
   Effects.cleanShot();
+  resetStudio();
   sourceW = photo.naturalWidth;
   sourceH = photo.naturalHeight;
   if (sourceW * sourceH > 80000000 || Math.max(sourceW, sourceH) > 32000) {
@@ -166,6 +177,9 @@ function initTab() {
   cursor = null;
   gesture = null;
   let [w, h] = dims();
+  studio.split = 0;
+  studio.guide = true;
+  studio.action = 0;
   crop = blankCrop();
   sizeTool = { w, h, locked: true, pct: 100 };
 }
@@ -361,6 +375,8 @@ function buildTools() {
           btn("applySize", "크기 적용", "", "primary"),
         ),
     );
+  if (tab === 7) html = patternPanel();
+  if (tab === 8) html = aiPanel();
   const scroll = tools.scrollTop;
   tools.innerHTML = html;
   tools.scrollTop = previousName === tabs[tab] ? scroll : 0;
@@ -394,8 +410,17 @@ function buildTools() {
     "text",
     "crosshair",
     "default",
+    "crosshair",
+    "default",
   ][tab];
-  surface.tabIndex = [2, 3, 4, 5].includes(tab) ? 0 : -1;
+  if (tab === 7)
+    surface.style.cursor = studio.action === 1 ? "move" : "crosshair";
+  surface.tabIndex = [2, 3, 4, 5, 7].includes(tab) ? 0 : -1;
+  if (tab === 7 && $("#patternFile"))
+    $("#patternFile").onchange = (e) => {
+      let file = e.target.files[0];
+      if (file) loadPattern(file).catch((e) => toast(e.message));
+    };
 }
 function cropOp() {
   let [w, h] = dims(),
@@ -528,6 +553,7 @@ function render(fast = false) {
         ),
     extra,
   );
+  studio.comparison = null;
   preview.width = c.width;
   preview.height = c.height;
   ctx(preview).drawImage(c, 0, 0);
@@ -546,6 +572,8 @@ function drawOverlay() {
   const map = new DOMMatrix().scaleSelf(k, h / outputH);
   g.clearRect(0, 0, w, h);
   let px = w / Math.max(1, surface.getBoundingClientRect().width);
+  if (tab === 7) return patternOverlay(g, px);
+  if (tab === 8) return aiOverlay(g, px);
   if (tab == 2) {
     syncHistory();
     let [x, y, a, b] = crop.rect;
@@ -613,6 +641,7 @@ function xy(e) {
   ];
 }
 function startAt([x, y]) {
+  if (tab === 7) return beginPattern(x, y);
   if (tab == 2) {
     let [a, b, w, h] = crop.rect,
       rect = surface.getBoundingClientRect();
@@ -649,6 +678,7 @@ function startAt([x, y]) {
 }
 function moveAt([x, y]) {
   cursor = [x, y];
+  if (tab === 7) return movePattern(x, y);
   if (gesture) {
     if (tab == 2) {
       let {
@@ -685,6 +715,7 @@ function moveAt([x, y]) {
 function finishGesture() {
   let op = gesture;
   gesture = null;
+  if (op?.wrap) return endPattern(op);
   if (op?.points) opAdd(op);
   drawOverlay();
 }
@@ -694,7 +725,7 @@ surface.onpointerdown = (e) => {
   startAt(xy(e));
 };
 surface.onpointermove = (e) => {
-  if ([2, 3, 4, 5].includes(tab)) moveAt(xy(e));
+  if ([2, 3, 4, 5, 7].includes(tab)) moveAt(xy(e));
 };
 surface.onlostpointercapture = finishGesture;
 surface.onpointerleave = () => {
@@ -724,8 +755,17 @@ tools.oninput = (e) => {
   let t = e.target,
     id = t.dataset.range,
     v = +t.value;
+  if (tab === 7 && t.id === "patternSolid")
+    return updatePattern((op) => (op.solid = t.checked));
+  if (tab === 7 && t.id === "paper") {
+    rangeStart ??= snapshot();
+    pattern().paper = t.value;
+    queuePreview();
+    return;
+  }
   if (id) {
     updateRange(t);
+    if (tab === 7 || tab === 8) return studioInput(t, id, v);
     if (/^a\d$/.test(id) || id == "strength") {
       rangeStart ??= snapshot();
       if (id == "strength") state.strength = v;
@@ -783,6 +823,7 @@ tools.onchange = () => {
 tools.ondblclick = (e) => {
   let n = e.target;
   if (n.type == "range") {
+    if (tab === 7 || tab === 8) return resetStudioRange(n);
     n.value = n.dataset.range == "strength" ? 100 : Math.max(0, +n.min);
     n.dispatchEvent(new Event("input", { bubbles: true }));
     n.dispatchEvent(new Event("change", { bubbles: true }));
@@ -807,6 +848,7 @@ function leave() {
   cursor = gesture = null;
   rangeStart = null;
   plane.querySelector(".previous")?.remove();
+  resetStudio();
   mode(false);
   preview.width = surface.width = 1;
 }
@@ -839,6 +881,7 @@ function saveSizes() {
   const fixed = state.ops.some((op) => op.type === "resize");
   const annotated = state.ops.some(
     (op) =>
+      op.type === "wrap" ||
       op.type === "text" ||
       op.type === "mosaic" ||
       (op.type === "pen" && op.mode !== 2),

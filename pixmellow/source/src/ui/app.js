@@ -141,6 +141,10 @@ function modal(title, content, actions, onClose) {
 }
 function dismiss() {
   if (!dlg.open) return;
+  if (studio?.running && $("#aiBar")) {
+    cmds.aiCancel();
+    return;
+  }
   dlg.close();
   call("overlay", { on: false });
   let fn = modalClose;
@@ -994,10 +998,20 @@ document.addEventListener("mousedown", (e) => {
 });
 document.ondragover = (e) => {
   e.preventDefault();
-  e.dataTransfer.dropEffect = editor ? "none" : "copy";
+  e.dataTransfer.dropEffect = editor && tab !== 7 ? "none" : "copy";
 };
 document.ondrop = (e) => {
   e.preventDefault();
+  if (
+    editor &&
+    tab === 7 &&
+    !dlg.open &&
+    !busy &&
+    e.dataTransfer.files.length
+  ) {
+    loadPattern(e.dataTransfer.files[0]).catch((e) => toast(e.message));
+    return;
+  }
   if (!editor && !dlg.open)
     chrome.webview.postMessageWithAdditionalObjects(
       { op: "drop" },
@@ -1108,6 +1122,9 @@ chrome.webview.addEventListener("message", ({ data: m }) => {
     return;
   }
   switch (m.type) {
+    case "aiProgress":
+      aiProgress(m.value);
+      break;
     case "init":
       version = m.version;
       fonts = m.fonts;

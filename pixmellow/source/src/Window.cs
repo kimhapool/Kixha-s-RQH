@@ -48,6 +48,8 @@ sealed partial class MainWindow
                 case "share": result = Share(key, Get("how")); break;
                 case "trash": result = await Trash(key); break;
                 case "undoTrash": await Recover(key); break;
+                case "ai": result = await Enlarge(key, Get("stamp"), a.GetProperty("factor").GetInt32()); break;
+                case "aiCancel": enlargement?.Cancel(); break;
                 case "save": result = await SavePhoto(key, Get("bytes"), Get("stamp"), a.GetProperty("copy").GetBoolean()); break;
                 case "updates": _ = CheckUpdate(true); break;
                 case "licenses": Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Licenses")) { UseShellExecute = true }); break;
