@@ -1,4 +1,4 @@
-﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.5.0',[string]$FixtureExe)
+﻿param([switch]$PublishFeed,[switch]$Fixture,[string]$FixtureVersion='1.6.0',[string]$FixtureExe)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROLL_FORWARD='Major'
@@ -8,7 +8,7 @@ if(!(Test-Path -LiteralPath $wix)){
     dotnet tool install wix --tool-path .tools --version 5.0.2 --source https://api.nuget.org/v3/index.json
     if($LASTEXITCODE){throw 'WiX install failed'}
 }
-$exe=(Resolve-Path '../outputs/Sidewire.exe').Path
+$exe=if($Fixture -and $FixtureExe){(Resolve-Path -LiteralPath $FixtureExe).Path}else{(Resolve-Path '../outputs/Sidewire.exe').Path}
 $v=[version](Get-Item $exe).VersionInfo.FileVersion
 $version=$v.ToString(3)
 $app='Sidewire'
@@ -23,10 +23,10 @@ if($Fixture){
     $component='CEE12B0B-859F-41D6-8C60-814CA32B60A3'
     $menu='BE011A5C-FF50-444E-AC74-73DA2E40B186'
     $version=$FixtureVersion
-    if ($FixtureExe){$exe=(Resolve-Path -LiteralPath $FixtureExe).Path}
     $out="Fixture-$version.msi"
 }
-& $wix build Sidewire.wxs -arch x86 -d "App=$app" -d "Version=$version" -d "UpgradeCode=$upgrade" -d "Component=$component" -d "Menu=$menu" -d "Exe=$exe" -pdbtype none -out $out
+$product=if($Fixture){$app}else{'Sunken NAS'}
+& $wix build Sidewire.wxs -d "Product=$product"  -arch x86 -d "App=$app" -d "Version=$version" -d "UpgradeCode=$upgrade" -d "Component=$component" -d "Menu=$menu" -d "Exe=$exe" -pdbtype none -out $out
 if($LASTEXITCODE){throw 'MSI build failed'}
 if($PublishFeed){
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Web.Extensions.dll SignFeed.cs

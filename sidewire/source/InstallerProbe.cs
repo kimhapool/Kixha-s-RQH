@@ -2,9 +2,9 @@
 using System.IO;
 using System.Reflection;
 #if NEXT
-[assembly:AssemblyFileVersion("1.6.0.0")]
+[assembly:AssemblyFileVersion("1.7.0.0")]
 #else
-[assembly:AssemblyFileVersion("1.5.0.0")]
+[assembly:AssemblyFileVersion("1.6.0.0")]
 #endif
 class Probe {
     static void Main(string[] args){

@@ -18,13 +18,15 @@ export function pulse($,read){
      return Math.max(0,(f.offset-prev.pos)/(t-lastSample)/1000)
    });
    lastSample=t;data.push({t,rates});while(data[0]?.t<t-121000)data.shift();
-   rates.forEach((v,i)=>{const el=$(i?'rxSpeed':'txSpeed');el.textContent=v.toFixed(1);el.parentElement.classList.toggle('moving',v>0)})
+   rates.forEach((v,i)=>{const el=$(i?'rxSpeed':'txSpeed');const slow=v>0&&v<.5;
+     el.textContent=slow?String(Math.max(1,Math.round(v*1000))):v.toFixed(1);
+     $(i?'rxUnit':'txUnit').textContent=slow?'KB/s':'MB/s';el.parentElement.classList.toggle('moving',v>0)})
  }
  let high=1;
  function chart(t){
    const a=canvas('plot');if(!a)return;
    const {ctx,w,h}=a,values=data.filter(v=>v.t>t-range*1000-500);
-   const peak=Math.max(1,...values.flatMap(p=>p.rates));
+   const peak=Math.max(.05,...values.flatMap(p=>p.rates));
    high=reduce.matches?peak:high+(peak-high)*(peak>high?.32:.04);
    for(const [i,color]of [[1,'#94c3ff'],[0,'#5bf6b3']]){
      const points=values.map(v=>[w-5+(v.t-t)*w/(range*1000),h-6-Math.min(1,v.rates[i]/high)*(h-16)]);

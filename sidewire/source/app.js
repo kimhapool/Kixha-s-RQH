@@ -32,7 +32,7 @@ function log(msg){
   if(logs.length>60)logs.shift();
   report();
 }
-function report(){set('log',['Sidewire 1.6.0','Radmin VPN · UDP 43867 / TCP 43867 · TLS',...logs].filter(Boolean).join('\n'))}
+function report(){set('log',['Sunken NAS 1.7.0','Radmin VPN · UDP 43867 / TCP 43867 · TLS',...logs].filter(Boolean).join('\n'))}
 function pop(help){
   set('dialogTitle',help?'사용 방법':'연결 진단');
   show('manual',help);show('report',!help);report();$('dialog').showModal();
@@ -97,7 +97,7 @@ function desktopMessage(data){
   const p=JSON.parse(data.split('\t')[2]);
   automatic=p.automatic;
  $('updatesToggle').checked=p.updates;
- if(p.initial)set('updatesText','Sidewire 1.6.0 · '+(p.installed?'MSI':'포터블'));
+ if(p.initial)set('updatesText','Sunken NAS 1.7.0 · '+(p.installed?'MSI':'포터블'));
   $('autoToggle').checked=automatic;$('startupToggle').checked=p.autostart;
   show('autoFlag',automatic);set('folderPath',p.folder);set('settingsError',p.error);
   if(p.error&&!$('settings').open)note(p.error);
@@ -145,7 +145,7 @@ function drawRoster(){
     const chip=row.querySelector('.chip');
     chip.textContent=ready?'전송 가능':occupied?'사용 중':'전송 불가';
     if(ready)chip.classList.add('live');else if(occupied)chip.classList.add('wait');
-    else chip.title='라드민 온라인 · Sidewire 응답 없음';
+    else chip.title='라드민 온라인 · Sunken NAS 응답 없음';
     button(row,'dial-'+r.ip,'연결',()=>{err();post('dial','',r.ip)},ready?'primary':'');
     row.lastChild.disabled=!ready;
     list.append(row);
@@ -202,6 +202,12 @@ function vpnMessage({data}){
   if(kind==='ended'&&id===pending){waiting();note(value);return}
   if(id!==a?.id)return;
   if(kind==='ended')return shutdown(value);
+  if(kind==='adaptive'){a.adaptive=true;return}
+  if(kind==='packed'){
+    const [raw,wire]=value.split(',').map(Number);
+    if(raw>wire)log('전송 압축 절감 · '+size(raw-wire)+' ('+((1-wire/raw)*100).toFixed(1)+'%)');
+    return;
+  }
   if(kind==='lanes'){set('mode','Radmin · TLS × '+value);log('라드민 병렬 연결 '+value+'개');return}
   if(kind==='progress'){
     if(rx&&['active','paused'].includes(rx.phase)){
@@ -254,7 +260,7 @@ if(native){
       if(view!=='vpn'||pending)return;
       const target=$('dial-'+ip);
       if(target){target.closest('.peer').scrollIntoView({block:'nearest'});note('멤버를 찾았습니다.')}
-      else err('응답이 없습니다. 상대방의 라드민 주소와 Sidewire 실행 상태를 확인하세요.');
+      else err('응답이 없습니다. 상대방의 라드민 주소와 Sunken NAS 실행 상태를 확인하세요.');
     },3500);
   };
 }
@@ -272,7 +278,7 @@ function render(){
   for(const dir of ['rx','tx']){
     const f=current(dir),el=$(dir),inb=dir==='rx';show(dir,!!f);el.replaceChildren();if(!f)continue;
     el.innerHTML='<div class="row"><div class="symbol">'+icon(inb?'down':'upload')+'</div><div class="space"><div class="name" dir="auto"></div><div class="muted desc"></div></div></div><div class="track"><div class="bar"></div></div><div class="measures"><span class="count"></span><span class="speed"></span></div><div class="tools"></div>';
-    el.querySelector('.name').textContent=f.name;
+    el.querySelector('.name').textContent=f.name;el.querySelector('.name').title=f.name;
     el.querySelector('.desc').textContent=(inb?'수신':'발신')+' · '+phases[f.phase];
     const tools=el.querySelector('.tools');
     if(f.phase==='offered'){
@@ -282,7 +288,7 @@ function render(){
     if(f.phase==='resume')button(tools,'resumeRx','이어서 받기',()=>accept(f,false,true),'primary');
     if(!inb&&f.phase==='held')button(tools,'resumeTx','다시 전송 요청',()=>offer(f),'primary');
     if(!inb&&['active','paused'].includes(f.phase))button(tools,'pause',f.phase==='active'?'일시 정지':'계속 보내기',()=>{
-      f.phase=f.phase==='active'?'paused':'active';f.progressAt=performance.now();f.wake?.();send({cmd:'pause',id:f.id,v:f.phase==='paused'});resetRate(f);render()
+      f.phase=f.phase==='active'?'paused':'active';f.progressAt=performance.now();f.wake?.();if(f.phase==='active')f.flow=startFlow(f.offset);send({cmd:'pause',id:f.id,v:f.phase==='paused'});resetRate(f);render()
     });
     if(!['verify','saving'].includes(f.phase))button(tools,'cancel'+dir,f.phase==='offered'?'거절':'취소',()=>cancel(dir),'danger');
     if(!tools.children.length)tools.style.display='none';
@@ -291,6 +297,12 @@ function render(){
   }
 }
 function resetRate(f){f.mark=f.offset;f.tick=performance.now();f.rate=0}
+function remaining(secs){
+  if(secs<60)return secs+'초 남음';
+  const min=Math.ceil(secs/60);
+  if(min<60)return min+'분 남음';
+  return Math.floor(min/60)+'시간 '+(min%60?min%60+'분 ':'')+'남음';
+}
 function meter(dir,force=false){
   const f=current(dir),el=$(dir);if(!f||el.hidden)return;
   const now=performance.now();
@@ -303,8 +315,8 @@ function meter(dir,force=false){
   const finalizing=['tail','receipt','verify'].includes(f.phase);
   if(finalizing)el.querySelector('.desc').textContent=(dir==='rx'?'수신':'발신')+' · '+(f.retryCount?'완료 확인 재시도 '+f.retryCount+'회':phases[f.phase]);
   el.querySelector('.bar').style.transform='scaleX('+pct+')';
-  el.querySelector('.count').textContent=size(f.offset)+' / '+size(f.size)+' · '+(finalizing?phases[f.phase]:(pct*100).toFixed(1)+'%');
-  el.querySelector('.speed').textContent=['active','finish'].includes(f.phase)&&f.rate>0&&f.offset<f.size?Math.ceil((f.size-f.offset)/f.rate)+'초 남음':'';
+  el.querySelector('.count').textContent=size(f.offset)+' / '+size(f.size)+' · '+(finalizing?phases[f.phase]:pct>0&&pct<.001?'0.1% 미만':(pct*100).toFixed(1)+'%');
+  el.querySelector('.speed').textContent=['active','finish'].includes(f.phase)&&f.rate>0&&f.offset<f.size?remaining(Math.ceil((f.size-f.offset)/f.rate)):'';
 }
 setInterval(()=>{if(view==='transfer'){meter('rx');meter('tx')}},500);
 function record(f,dir,hash){
@@ -312,7 +324,8 @@ function record(f,dir,hash){
   entry.innerHTML=icon(dir==='rx'?'down':'upload')+'<div class="space"><bdi></bdi><small></small></div><span class="live muted">검증 완료</span>';
   entry.querySelector('bdi').textContent=f.name;
   const elapsed=(performance.now()-f.started)/1000;
-  const rate=f.size&&elapsed>=.3?' · 평균 '+(f.size/elapsed/1e6).toFixed(1)+' MB/s':'';
+  const bps=f.size/Math.max(.001,elapsed);
+  const rate=f.size&&elapsed>=.3?' · 평균 '+(bps<500000?(bps/1000).toFixed(1)+' KB/s':(bps/1e6).toFixed(1)+' MB/s'):'';
   entry.querySelector('small').textContent=(dir==='rx'?'수신':'발신')+' · '+size(f.size)+rate;
   entry.querySelector('small').style.whiteSpace='normal';
   entry.title='SHA-256 '+hash;
@@ -381,9 +394,33 @@ async function accept(f,disk,resume=false,auto=false){
     if(e.name!=='AbortError')err(e.message==='space'?'저장 공간이 부족합니다.':'저장 위치를 열 수 없습니다. 다른 폴더나 다운로드를 선택하세요.');
   }
 }
+// Measure accepted bytes independently of the chart and UI timer. Start small,
+// grow on sustained progress, and keep short queues on slow shared uplinks.
+function startFlow(offset,now=performance.now()){
+  return {mark:offset,tick:now,rate:0,window:512*1024,piece:32768};
+}
+function tuneFlow(flow,offset,now=performance.now()){
+  const elapsed=now-flow.tick,delta=offset-flow.mark;
+  if(delta<=0||elapsed<=0||(elapsed<145&&delta<384*1024))return;
+  const sample=delta*1000/Math.max(5,elapsed);
+  const k=sample>flow.rate ? .72 : .32;
+  flow.rate=flow.rate?flow.rate*(1-k)+sample*k:sample;
+  flow.tick=now;flow.mark=offset;
+  const bps=flow.rate;
+  flow.piece=bps<512*1024?16384:bps<2*MiB?32768:bps<6*MiB?65536:bps<14*MiB?131072:262144;
+  const goal=Math.max(128*1024,Math.ceil(bps*.85/65536)*65536);
+  flow.window=Math.min(32*MiB,flow.window*4,goal);
+}
+function sendLimit(f){
+  const quantum=Math.min(f.flow.piece*2,Math.max(32768,2**Math.floor(Math.log2(f.flow.window/8))));
+  return Math.floor(f.offset/quantum)*quantum+f.flow.window;
+}
+
+
 async function pump(a,f,offset){
-  // Bound the amount queued on slow paths. Keep whole blocks between IPC calls.
-  const limit=()=>Math.floor(f.offset/MiB)*MiB+MiB*(f.rate?Math.min(32,Math.max(4,Math.ceil(f.rate/MiB))):8);
+  f.flow=startFlow(offset);
+  // Older receivers have no delayed ACK and can withhold up to 2 MiB.
+  const limit=a.adaptive?()=>sendLimit(f):()=>Math.floor(f.offset/MiB)*MiB+Math.max(4,Math.min(32,Math.ceil(f.rate/MiB)||8))*MiB;
   const run=f.run=nonce(),valid=()=>link===a&&tx===f&&f.run===run;
   f.started??=performance.now();f.progressAt=performance.now();f.retryCount=0;f.earlyDone=null;f.saving=false;f.nextProbe=0;f.offset=offset;f.sent=offset;f.phase=offset?'prefix':'active';render();resetRate(f);
   try{
@@ -396,7 +433,7 @@ async function pump(a,f,offset){
         f.wake=null;
         const next=Math.min(pos+8*MiB,pos<offset?offset:Math.min(f.size,limit()));
         if(pos>=offset)f.sent=next;
-        digest=await pipe('stream',f.file.key,JSON.stringify({id:f.id,session:a.id,pos,skip:offset,end:next}));
+        digest=await pipe('stream',f.file.key,JSON.stringify({id:f.id,session:a.id,pos,skip:offset,end:next,piece:a.adaptive?f.flow.piece:262144}));
         pos=next;
       }while(pos<f.size);
       if(!valid()){if(tx===f&&digest)f.digest=digest;return}
@@ -513,7 +550,10 @@ async function onPacket(a,data){
     return;
   }
   if(m.cmd==='ack'&&Number.isSafeInteger(m.offset)&&m.offset>=tx.offset&&m.offset<=tx.sent){
-    if(m.offset>tx.offset)tx.progressAt=performance.now();
+    if(m.offset>tx.offset){
+      tx.progressAt=performance.now();
+      if(tx.flow&&tx.phase!=='paused')tuneFlow(tx.flow,m.offset,tx.progressAt);
+    }
     tx.offset=m.offset;tx.wake?.();
     if(tx.offset===tx.size&&tx.phase==='finish'){tx.phase='receipt';armReceipt(tx);render()}
     meter('tx');return;

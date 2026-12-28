@@ -24,7 +24,7 @@ pub const PORT: u16 = 44871;
 pub type Output = Arc<dyn Fn(String) + Send + Sync>;
 pub enum Command {
     Text(String, String, String),
-    Data(String, Vec<u8>),
+    Data(String, Vec<u8>, usize),
 }
 #[derive(Clone)]
 pub struct Events {
@@ -170,7 +170,7 @@ pub async fn serve(
         None
         },
         Command::Text(op,sid,_) if op=="hang"=>{if active.as_ref().is_some_and(|(id,..)|id==sid){sessions.abort_all()}continue},
-        Command::Text(_,sid,_)|Command::Data(sid,_)=>Some(sid)
+        Command::Text(_,sid,_)|Command::Data(sid,..)=>Some(sid)
         };
         if let Some(sid)=id{
         if let Some((_,sink,..))=active.as_ref().filter(|(id,..)|id==sid){let _=sink.send(cmd).await;}
@@ -208,7 +208,7 @@ pub async fn serve(
                     .entries
                     .get(ip)
                     .cloned()
-                    .unwrap_or_else(|| (format!("Sidewire {}", ip.octets()[3]), vec![]));
+                    .unwrap_or_else(|| (format!("Sunken NAS {}", ip.octets()[3]), vec![]));
                 let state = match peers.get(ip) {
                     None => "online",
                     Some(p) if p.busy => "busy",

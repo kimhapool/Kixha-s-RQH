@@ -20,9 +20,12 @@ log('ready '+location.href);
  await sleep(450);log('lanes '+$('mode').textContent);
  if(testShort){
    const original=window.sidewireMessage;
-   window.sidewireMessage=data=>{if(testDelay&&data.includes('"cmd":"ack"')){setTimeout(()=>original(data),80);return}
-     if(data.startsWith('test\t'))log(data.split('|').pop());original(data)};
+   window.sidewireMessage=data=>{if(testDelay&&data.includes('progress\t')&&!window.firstByte){
+       window.firstByte=true;log('first batch '+data.split('|').pop()+' B')}
+     if(testDelay&&data.includes('"cmd":"ack"')){setTimeout(()=>original(data),180);return}
+     if(data.startsWith('test\t')){window.omitted=true;log(data.split('|').pop())}original(data)};
  }
+ if(testShort&&role==='a')await sleep(550);
  for(const sender of ['a','b']){
  const total=testBytes[sender==='a'?0:1]/1048576;
  const file=sender==='a'?'sample.bin':'b.bin',start=performance.now();
@@ -54,7 +57,7 @@ log('ready '+location.href);
    log('duplex PASS');
  }
  if(testShort)log('diagnostics '+$('log').textContent);
- log('PASS');await sleep(1200);window.ipc.postMessage('quit');
+ log('PASS');await sleep(window.omitted?6000:1200);window.ipc.postMessage('quit');
 })
 })();
 

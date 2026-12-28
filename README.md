@@ -8,7 +8,7 @@ Windows apps, Android apps, game editing tools, patches, and Android APKS files,
 | [Battle Cats Studio](./battle-cats-studio/) | Windows editor source, executable package, Korean Battle Cats 16.0.0 APKS |
 | [Jam Bus](./jam-bus/) | Original and modified Jam Bus 41.0 APKS files |
 | [ROUNDS Card Editor](./rounds-card-editor/) | Windows mod for Old ROUNDS, C# source and seven example card packs |
-| [Sidewire](./sidewire/) | Radmin VPN file transfer for Windows, auto-updating MSI and portable EXE, source |
+| [Sunken NAS](./sidewire/) | Adaptive Radmin VPN file transfer for Windows (formerly Sidewire), auto-updating MSI and portable EXE, source |
 | [Pixmellow](./pixmellow/) | Windows photo viewer and editor, auto-updating MSI and C# source |
 | [Copycat](./copycat/) | Adaptive file copy and move for Windows, auto-updating MSI and C# source |
 | [Cadence](./cadence/) | Windows ADOFAI chart practice app, optional game clock plugin and C# source |

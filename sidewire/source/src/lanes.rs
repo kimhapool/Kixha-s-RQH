@@ -93,8 +93,11 @@ impl Send {
         }
         self.ready[i] -= 1;
         self.cursor = (i + 1) % COUNT;
+        let mut frame = Vec::with_capacity(4 + data.len());
+        frame.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        frame.extend_from_slice(data);
         self.slots[i]
-            .send(data.to_vec())
+            .send(frame)
             .await
             .map_err(|_| anyhow::anyhow!("전송 회선 종료"))?;
         Ok([3, 0, i as u8])
@@ -108,6 +111,7 @@ impl Recv {
 }
 #[cfg(feature = "qa")]
 pub async fn model_link(n: usize) {
+    shared_limit(n).await;
     // A per-flow bottleneck for reproducible tests. Never compiled into releases.
     if std::env::var_os("SIDEWIRE_QA_LIMIT").is_some() && n > 0 {
         tokio::time::sleep(Duration::from_secs_f64(n as f64 / 5_000_000.)).await;
@@ -152,17 +156,16 @@ async fn drive(
             let block = match timeout(Duration::from_secs(10), io.from_app.recv()).await {
                 Ok(Some(b)) => b,
                 Ok(None) => bail!("sender closed"),
-                Err(_) => Vec::new(),
+                Err(_) => vec![0; 4],
             };
             #[cfg(feature = "qa")]
-            model_link(block.len()).await;
+            model_link(block.len() - 4).await;
             timeout(IDLE, async {
-                writer.write_u32(block.len() as u32).await?;
                 writer.write_all(&block).await?;
                 writer.flush().await
             })
             .await??;
-            if !block.is_empty() {
+            if block.len() > 4 {
                 credit.send(slot).await?;
             }
         }
@@ -222,4 +225,37 @@ impl Pool {
             }
         }
     }
+}
+#[cfg(feature = "qa")]
+pub async fn shared_limit(n: usize) {
+    use std::sync::{Mutex, OnceLock};
+    use tokio::time::{Instant, sleep_until};
+    static NEXT: OnceLock<Mutex<Instant>> = OnceLock::new();
+    static RATE: OnceLock<usize> = OnceLock::new();
+    let rate = *RATE.get_or_init(|| {
+        std::env::var("SIDEWIRE_QA_SHARED")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default()
+    });
+    if n == 0 || rate == 0 {
+        return;
+    }
+    static BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mut extra = Duration::ZERO;
+    if std::env::var_os("SIDEWIRE_QA_STALL").is_some() {
+        let before = BYTES.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        if before < 1048576 && before + n >= 1048576 {
+            extra = Duration::from_secs(3);
+        }
+    }
+    let due = {
+        let mut next = NEXT
+            .get_or_init(|| Mutex::new(Instant::now()))
+            .lock()
+            .unwrap();
+        *next = Instant::now().max(*next) + extra + Duration::from_secs_f64(n as f64 / rate as f64);
+        *next
+    };
+    sleep_until(due).await;
 }

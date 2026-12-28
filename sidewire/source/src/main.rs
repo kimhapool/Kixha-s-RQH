@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod channel;
+mod codec;
 mod desktop;
 mod disk;
 mod lanes;
@@ -72,8 +73,8 @@ fn main() {
         unsafe {
             let _ = MessageBoxW(
                 None,
-                &windows::core::HSTRING::from(format!("Sidewire를 시작할 수 없습니다.\n{e}")),
-                windows::core::w!("Sidewire"),
+                &windows::core::HSTRING::from(format!("Sunken NAS를 시작할 수 없습니다.\n{e}")),
+                windows::core::w!("Sunken NAS"),
                 MB_ICONERROR,
             );
         }
@@ -156,6 +157,11 @@ async fn request(
             transfer.len() == 32 && transfer.bytes().all(|c| c.is_ascii_hexdigit()),
             "id"
         );
+        let piece = meta["piece"].as_u64().unwrap_or(32768);
+        ensure!(
+            (16384..=lanes::PIECE as u64).contains(&piece) && piece.is_power_of_two(),
+            "piece"
+        );
         let skip = meta["skip"].as_u64().unwrap_or(0);
         let id = key.to_owned();
         let end = meta["end"].as_u64().context("end")?;
@@ -180,7 +186,7 @@ async fn request(
                         .map_err(|_| anyhow::anyhow!("offline"))?;
                 }
                 if send {
-                    tx.blocking_send(Command::Data(sid.clone(), bytes))
+                    tx.blocking_send(Command::Data(sid.clone(), bytes, piece as usize))
                         .map_err(|_| anyhow::anyhow!("offline"))?;
                 }
                 if cursor == end {
@@ -222,7 +228,7 @@ fn app() -> Result<()> {
         .enable_all()
         .build()?;
     let window = WindowBuilder::new()
-        .with_title("Sidewire")
+        .with_title("Sunken NAS")
         .with_inner_size(LogicalSize::new(1040., 706.))
         .with_min_inner_size(LogicalSize::new(380., 480.))
         .with_visible(false)
@@ -452,7 +458,7 @@ fn app() -> Result<()> {
                                     desktop::notice(hwnd, "info", msg)
                                 }
                             } else if tray && std::env::args().any(|s| s == "--updated") {
-                                desktop::notice(hwnd, "info", "Sidewire 1.6.0 업데이트 완료")
+                                desktop::notice(hwnd, "info", "Sunken NAS 1.7.0 업데이트 완료")
                             }
                         }
                         "pref" => {

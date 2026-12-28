@@ -75,7 +75,7 @@ fn add(hwnd: HWND) -> Result<()> {
             )?
             .0,
         );
-        put(&mut info.szTip, "Sidewire · Radmin VPN");
+        put(&mut info.szTip, "Sunken NAS · Radmin VPN");
         ensure!(Shell_NotifyIconW(NIM_ADD, &info).as_bool(), "알림 영역");
         Ok(())
     }
@@ -128,10 +128,10 @@ fn popup(hwnd: HWND) -> Result<i32> {
         let mut cursor = POINT::default();
         GetCursorPos(&mut cursor)?;
         for (id, text) in [
-            (1, "Sidewire 열기"),
+            (1, "Sunken NAS 열기"),
             (2, "받은 파일 열기"),
             (3, "설정"),
-            (4, "업데이트 확인 · 1.6.0"),
+            (4, "업데이트 확인 · 1.7.0"),
             (5, "종료"),
         ] {
             if id == 5 {
@@ -161,7 +161,7 @@ pub fn notice(hwnd: HWND, kind: &str, text: &str) {
         "file" => "파일 수신 요청",
         "saved" => "파일 저장 완료",
         "failed" => "저장 실패",
-        _ => "Sidewire",
+        _ => "Sunken NAS",
     };
     let mut info = tray(hwnd);
     info.uFlags = NIF_INFO;

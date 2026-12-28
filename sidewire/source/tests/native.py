@@ -1,18 +1,37 @@
-import sys,os,subprocess,time,pathlib,hashlib,tempfile
+import sys,os,subprocess,time,pathlib,hashlib,tempfile,random
 base=pathlib.Path(__file__).resolve().parents[2]
 if 'rate' in sys.argv:os.environ['SIDEWIRE_QA_RATE']='1'
-short=any(m in sys.argv for m in ['loss','limit','noextra','sealonly','empty','big'])
+profile=next((p for p in ['shared','text','mixed','thin','stall'] if p in sys.argv),None)
+if profile:
+    os.environ['SIDEWIRE_QA_SHARED']='120000' if profile=='thin' else '1000000'
+    os.environ['SIDEWIRE_QA_DELAY']='1'
+short=bool(profile) or any(m in sys.argv for m in ['loss','limit','noextra','sealonly','empty','big'])
 if short:os.environ['SIDEWIRE_QA_SHORT']='1'
 sizes=[100768154,8388609] if short else [256*1048576,64*1048576]
 if 'empty' in sys.argv:sizes=[0,1]
 if 'big' in sys.argv:sizes=[2_500_000_000,8388609]
+if profile: sizes=[1024*1024+717,524288+1] if profile=='thin' else [6*1048576+717,4*1048576+1]
 def blocks(n):
+    rng=random.Random(n)
+    if 'big' in sys.argv or 'rate' in sys.argv or 'limit' in sys.argv or not short:
+        for k in range(0,n,1048576):yield rng.randbytes(min(1048576,n-k))
+        return
+    if profile:
+        for k in range(0,n,65536):
+            length=min(65536,n-k)
+            if profile=='text' or (profile=='mixed' and (k//1048576)%2==0):
+                row=(str(k)+',frame,1920,1080,asset,group,track,object,0.75,0.50,0.25\n').encode()
+                yield (row*(1+length//len(row)))[:length]
+            else:
+                yield rng.randbytes(length)
+        return
     # Distinct blocks also detect an accidental lane reordering.
     for i in range((n+262143)//262144):
         yield bytes([i%251])*min(262144,n-i*262144)
-for option in ('single','limit','delay','loss','noextra','sealonly'):
+for option in ('single','limit','stall','delay','loss','noextra','sealonly'):
     if option in sys.argv:os.environ['SIDEWIRE_QA_'+option.upper()]='1'
 exe=base/'target/release/sidewire.exe'
+if 'reference' in sys.argv:exe=base/'outputs/control.exe'
 with tempfile.TemporaryDirectory(dir=base) as tmp:
  paths=[pathlib.Path(tmp)/x for x in 'ab']
  procs=[]
@@ -40,6 +59,10 @@ with tempfile.TemporaryDirectory(dir=base) as tmp:
     h=hashlib.sha256()
     for block in blocks(sizes[1-i]):h.update(block)
     log=(p/'run.log').read_text('utf8')
+    if profile and 'reference' not in sys.argv and 'noextra' not in sys.argv:
+        assert 'first batch ' in log
+        if profile=='mixed' and 'rate' not in sys.argv:assert '전송 압축 절감' in log,log
+        if profile in ('shared','thin','stall'):assert '전송 압축 절감' not in log,log
     if 'sealonly' in sys.argv:
         assert 'omit end' in log and '완료 확인 재시도' not in log,log
     if 'loss' in sys.argv:
