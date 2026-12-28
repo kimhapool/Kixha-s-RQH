@@ -1,16 +1,4 @@
 "use strict";
-const filters = [
-  "원본",
-  "선명하게",
-  "따뜻하게",
-  "시원하게",
-  "필름",
-  "빛바랜",
-  "흑백",
-  "누아르",
-  "세피아",
-  "새벽",
-];
 const adjustNames = [
   "노출",
   "대비",
@@ -38,6 +26,11 @@ function drawScaled(img, w, h) {
   g.drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
+function softLimit(x) {
+  if (x > 235) return 255 - 400 / (x - 215);
+  if (x < 20) return 400 / (40 - x);
+  return x;
+}
 function adjust(c, a, index, strength) {
   if (!a.some(Boolean) && (!index || !strength)) return;
   let g = ctx(c),
@@ -54,6 +47,7 @@ function adjust(c, a, index, strength) {
     bc.drawImage(c, 0, 0);
     blur = bc.getImageData(0, 0, w, h).data;
   }
+  const grade = curves[index - 10];
   let gain = 2 ** (exp / 55),
     con = 2 ** (contrast / 80),
     sat = 1 + saturation / 100,
@@ -92,49 +86,63 @@ function adjust(c, a, index, strength) {
         R,
         G,
         B;
-      switch (index) {
-        case 1:
-          R = r * 1.35 - y * 0.22 - 13;
-          G = gr * 1.35 - y * 0.22 - 13;
-          B = b * 1.35 - y * 0.22 - 13;
-          break;
-        case 2:
-          R = r * 1.11 + 12;
-          G = gr * 1.03 + 4;
-          B = b * 0.86;
-          break;
-        case 3:
-          R = r * 0.9;
-          G = gr * 1.03 + 3;
-          B = b * 1.11 + 16;
-          break;
-        case 4:
-          R = r * 1.08 + 8;
-          G = gr * 0.94 + 7;
-          B = b * 0.75 + 28;
-          break;
-        case 5:
-          R = r * 0.72 + 52;
-          G = gr * 0.72 + 50;
-          B = b * 0.72 + 48;
-          break;
-        case 6:
-          R = G = B = y;
-          break;
-        case 7:
-          R = G = B = y * 1.65 - 84;
-          break;
-        case 8:
-          R = y * 1.09 + 23;
-          G = y * 0.95 + 14;
-          B = y * 0.72 + 11;
-          break;
-        case 9:
-          R = r * 1.02 + 6;
-          G = gr * 0.9;
-          B = b * 1.07 + 20;
-          break;
-      }
+      if (grade) {
+        const { lut, cool, warm } = grade;
+        const i = clamp(Math.round(y), 0, 255) * 4;
+        const blues = clamp((Math.max(b, gr) - r) / 92, 0, 1);
+        const amber = clamp((r - b) / 100, 0, 1);
+        const chroma = lut[i + 3];
+        R = lut[i] + (r - y) * chroma + blues * cool[0] + amber * warm[0];
+        G = lut[i + 1] + (gr - y) * chroma + blues * cool[1] + amber * warm[1];
+        B = lut[i + 2] + (b - y) * chroma + blues * cool[2] + amber * warm[2];
+        // Roll off the brightest and darkest channels to keep graded detail.
+        R = softLimit(R);
+        G = softLimit(G);
+        B = softLimit(B);
+      } else
+        switch (index) {
+          case 1:
+            R = r * 1.35 - y * 0.22 - 13;
+            G = gr * 1.35 - y * 0.22 - 13;
+            B = b * 1.35 - y * 0.22 - 13;
+            break;
+          case 2:
+            R = r * 1.11 + 12;
+            G = gr * 1.03 + 4;
+            B = b * 0.86;
+            break;
+          case 3:
+            R = r * 0.9;
+            G = gr * 1.03 + 3;
+            B = b * 1.11 + 16;
+            break;
+          case 4:
+            R = r * 1.08 + 8;
+            G = gr * 0.94 + 7;
+            B = b * 0.75 + 28;
+            break;
+          case 5:
+            R = r * 0.72 + 52;
+            G = gr * 0.72 + 50;
+            B = b * 0.72 + 48;
+            break;
+          case 6:
+            R = G = B = y;
+            break;
+          case 7:
+            R = G = B = y * 1.65 - 84;
+            break;
+          case 8:
+            R = y * 1.09 + 23;
+            G = y * 0.95 + 14;
+            B = y * 0.72 + 11;
+            break;
+          case 9:
+            R = r * 1.02 + 6;
+            G = gr * 0.9;
+            B = b * 1.07 + 20;
+            break;
+        }
       r += (R - r) * amount;
       gr += (G - gr) * amount;
       b += (B - b) * amount;

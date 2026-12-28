@@ -371,9 +371,6 @@ const Effects = (() => {
     [...tools.children].forEach((node, i) =>
       enter(node, dir * 12, 2, 230, Math.min(i, 4) * 25),
     );
-    $$(".filters button").forEach((n, i) =>
-      enter(n, 0, 6, 190, Math.floor(i / 2) * 18),
-    );
     if ($("#hist"))
       tween(
         $("#hist"),

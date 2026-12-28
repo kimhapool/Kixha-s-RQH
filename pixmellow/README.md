@@ -1,12 +1,16 @@
 # Pixmellow
 
-Pixmellow 1.0.4 is a Korean-language photo viewer and editor for Windows 10 (2004 or later) and Windows 11 x64.
+Pixmellow 1.0.5 is a Korean-language photo viewer and editor for Windows 10 (2004 or later) and Windows 11 x64.
 
 - [Download Pixmellow.msi](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/pixmellow/Pixmellow.msi) · current user installation
 - [한국어 사용법](./source/사용법.md) · 사진 열기, 단축키, 편집, 저장과 자동 업데이트
 - [Source](./source/) · [Build and testing](./source/BUILD.md)
 
-## What's new in 1.0.4
+## What's new in 1.0.5
+
+**Edit → Filters** groups 42 looks under Sky, Sea, Night and Other. Each group starts with the shared 청량하게 and 진하게 effects followed by ten dedicated looks. Preview them on your own photo, adjust strength from 0 to 100, or use the arrow keys to compare. Switching groups keeps the current edit. The filter controls stay visible while scrolling.
+
+## Editing tools
 
 Choose a second photo in **Edit → Surface**, then click the object once. [EfficientSAM](https://github.com/yformer/EfficientSAM) runs locally to select it and apply one photo across its surface. Add or exclude points to refine the selection. Thin edges and overlapping objects may need correction. The model ships inside the MSI.
 
@@ -28,4 +32,4 @@ Ctrl+E opens the editor with light, color and detail adjustments, filters, crop,
 
 Install **Pixmellow.msi** with the Microsoft Edge WebView2 Runtime available. The .NET 10 runtime is included. The installer adds the app to Start and Open With, keeping existing default programs. Automatic updates check the signed feed at startup and every four hours. When the editor is closed, the verified MSI can install and restart the app. Windows publisher signing is not included.
 
-SHA-256 for 1.0.4 is `02C6D29148A0645C58FE20AAF45E6C9C72B650B15BC41E4A41A5D642A7158DCD`.
+SHA-256 for 1.0.5 is `67DDB9907009C5D818DC8416CFFCA8958AE838534493917645A8AA9E38F50DAD`.

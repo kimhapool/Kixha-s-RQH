@@ -111,7 +111,8 @@ button:active:enabled svg {
     opacity: 1;
   }
   .filters button:not(.on):hover canvas {
-    scale: 1.025;
+    outline: 1px solid var(--ring);
+    outline-offset: 2px;
   }
   button[data-cmd="prev"]:enabled:hover svg {
     transform: translateX(-1.5px);

@@ -81,6 +81,7 @@ function beginEdit() {
     toast("편집 가능한 최대 크기는 8천만 화소, 한 변 32,000px입니다");
     return;
   }
+  filterGroup = 0;
   state = { a: Array(9).fill(0), filter: 0, strength: 100, ops: [] };
   let turn = (rotation / 90) % 4;
   if (turn) state.ops.push(rotateOp(sourceW, sourceH, turn));
@@ -163,7 +164,12 @@ function historyMove(back) {
   }
   if (!a.length) return;
   b.push(snapshot());
+  const oldLook = state.filter;
   state = JSON.parse(a.pop());
+  if (oldLook !== state.filter) {
+    const owner = groups.findIndex((ids) => ids.includes(state.filter));
+    if (owner >= 0) filterGroup = owner;
+  }
   if (pattern()?.shape === 3 && !pattern().mask) tab = 7;
   gesture = null;
   textTool.text = "";
@@ -285,24 +291,7 @@ function buildTools() {
         btn("auto" + start, "자동", "", "flat"),
       );
   }
-  if (tab == 1)
-    html = section(
-      "필터",
-      slider("강도", "strength", state.strength, 0) +
-        '<div class="filters">' +
-        filters
-          .map((f, i) =>
-            btn(
-              "filter" + i,
-              f,
-              "",
-              "flat " + (i == state.filter ? "on" : ""),
-              "<canvas></canvas>" + f,
-            ),
-          )
-          .join("") +
-        "</div>",
-    );
+  if (tab === 1) html = filterPanel();
   if (tab == 2)
     html =
       section(
@@ -384,24 +373,10 @@ function buildTools() {
   if (previousName === tabs[tab])
     Effects.move(tools.querySelector(".seg"), oldOption);
   $$("#tools input[type=range]").forEach(updateRange);
-  if (tab == 1) {
-    let sample = drawScaled(photo, 240, 160);
-    let w = photo.naturalWidth,
-      h = photo.naturalHeight,
-      k = Math.max(240 / w, 160 / h);
-    ctx(sample).drawImage(
-      photo,
-      (240 - w * k) / 2,
-      (160 - h * k) / 2,
-      w * k,
-      h * k,
-    );
-    $$(".filters canvas").forEach((node, i) => {
-      node.width = 240;
-      node.height = 160;
-      ctx(node).drawImage(sample, 0, 0);
-      adjust(node, state.a, i, 100);
-    });
+  if (tab === 1) {
+    fillFilters();
+    const active = tools.querySelector(".filters .on");
+    if (active) active.scrollIntoView({ block: "nearest" });
   }
   surface.style.cursor = [
     "default",
@@ -1037,18 +1012,6 @@ el("original").onkeydown = (e) => {
 };
 el("original").onkeyup = () => compare(false);
 tabs.forEach((_, i) => (cmds["tab" + i] = () => switchTab(i)));
-filters.forEach(
-  (_, i) =>
-    (cmds["filter" + i] = () => {
-      if (state.filter === i) return;
-      Effects.changePreview();
-      mutate(() => (state.filter = i));
-      $$(".filters button").forEach((n, j) =>
-        n.classList.toggle("on", j === i),
-      );
-      Effects.pulse(el("filter" + i).querySelector("canvas"), 1.015);
-    }),
-);
 for (let i of [0, 4, 7]) cmds["auto" + i] = () => adjustAuto(i);
 for (let i = 0; i < 4; i++) {
   cmds["ratio" + i] = () => setRatio(i);

@@ -556,6 +556,7 @@ function details(meta = {}) {
       cur.size < 1048576
         ? (cur.size / 1024).toFixed(1) + " KB"
         : (cur.size / 1048576).toFixed(1) + " MB";
+  const captured = [shot, camera, aperture, shutter, iso].some(Boolean);
   $("#info").innerHTML =
     '<section class="block"><h3>일반</h3>' +
     row("종류", format || cur.name.split(".").pop().toUpperCase()) +
@@ -564,14 +565,16 @@ function details(meta = {}) {
       "해상도",
       valid ? photo.naturalWidth + " × " + photo.naturalHeight : "",
     ) +
-    row("색 공간", color) +
-    '</section><section class="block"><h3>촬영</h3>' +
+    (color ? row("색 공간", color) : "") +
+    '</section><section class="block"><h3>' +
+    (captured ? "촬영" : "파일") +
+    "</h3>" +
     row(shot ? "날짜" : "수정 날짜", date) +
     row("시간", time) +
     (camera ? row("카메라", camera) : "") +
-    row("조리개", aperture) +
-    row("셔터", shutter) +
-    row("ISO", iso) +
+    (aperture ? row("조리개", aperture) : "") +
+    (shutter ? row("셔터", shutter) : "") +
+    (iso ? row("ISO", iso) : "") +
     '</section><section class="block"><h3>위치</h3><div class="row"><span>폴더</span>' +
     btn(
       "reveal",
@@ -594,9 +597,9 @@ function empty(error) {
       btn("open", "열기") +
       (list.length > 1 ? btn("next", "다음 사진", "", "primary") : "") +
       "</div>"
-    : '<img alt="" src="mark.png"><strong>사진을 여기에 놓으세요</strong><div>' +
-      btn("folder", "폴더 열기") +
-      btn("open", "열기", "", "primary") +
+    : '<div class="openFiles">' +
+      btn("open", "사진 열기", "Image", "", "사진 열기") +
+      btn("folder", "폴더 열기", "Folder", "", "폴더 열기") +
       "</div>";
   title();
   details();
@@ -710,10 +713,10 @@ function place(why = "") {
   plane.style.boxShadow = full
     ? "none"
     : "0 " +
-      10 / k +
+      6 / k +
       "px " +
-      30 / k +
-      "px #00000021,0 " +
+      22 / k +
+      "px #00000019,0 " +
       1 / k +
       "px " +
       3 / k +

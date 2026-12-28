@@ -17,7 +17,7 @@
   --button: #fff;
   --line: #dedee0;
   --ink: #1d1d1f;
-  --sub: #6e6e73;
+  --sub: #626268;
   --blue: #06c;
   --shade: #000;
   --ico: #48484a;
@@ -304,6 +304,10 @@ nav .entry {
 }
 .entry svg,
 #bottom .icon {
+  color: var(--ico);
+}
+.entry.active svg,
+#bottom .icon:hover:enabled {
   color: var(--blue);
 }
 .entry span,
@@ -457,9 +461,37 @@ header {
   align-items: center;
   justify-content: center;
 }
-#empty img {
-  width: 72px;
-  height: 72px;
+body:not(.edit):has(#empty:not([hidden]) .openFiles) {
+  --right: 0px;
+  --bottom: 0px;
+}
+body:not(.edit):has(#empty:not([hidden]) .openFiles)
+  :is(#info, footer, #viewer > .group, #viewer > #title ~ button) {
+  visibility: hidden;
+}
+body:not(.edit):has(#empty:not([hidden]) .openFiles) #viewer > .group {
+  display: none;
+}
+#empty .openFiles {
+  gap: 1px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--line);
+  box-shadow:
+    0 1px 3px #0001,
+    0 0 0 1px var(--ring);
+}
+#empty .openFiles button {
+  height: 36px;
+  padding: 0 16px;
+  box-shadow: none;
+  border-radius: 0;
+}
+#empty .openFiles button:focus-visible {
+  outline-offset: -3px;
+}
+#empty .openFiles svg {
+  color: var(--ico);
 }
 #empty strong {
   font-weight: 500;
@@ -680,9 +712,55 @@ select {
 .block .seg button {
   padding: 0 5px;
 }
+#tools:has(.looks) {
+  scroll-padding-block: 118px 10px;
+}
+#tools .looks {
+  padding: 0 0 14px;
+  border: 0;
+}
+#filterHead {
+  position: sticky;
+  top: 0;
+  background: var(--chrome);
+  z-index: 2;
+  padding: 14px 10px 6px;
+  margin: 0 -10px 9px;
+  border-bottom: 1px solid var(--line);
+}
+#filterHead .seg button {
+  padding: 0;
+}
+.lookName {
+  height: 29px;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lookName strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.lookName button {
+  padding: 0 6px;
+  margin-right: -6px;
+  color: var(--blue);
+  height: 22px;
+  font-size: 12px;
+}
+.lookName button:disabled {
+  visibility: hidden;
+}
+#filterHead .slider {
+  height: 28px;
+  grid-template-columns: 32px 1fr 27px;
+  color: var(--sub);
+  font-size: 12px;
+}
 .filters {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 12px;
   padding: 4px 0;
 }
@@ -695,9 +773,17 @@ select {
 }
 .filters canvas {
   width: 100%;
-  aspect-ratio: 1.5;
+  aspect-ratio: 232/136;
+  height: auto;
   display: block;
   border-radius: 5px;
+}
+.filters button {
+  line-height: 16px;
+  min-width: 0;
+}
+.filters .on {
+  font-weight: 600;
 }
 .filters .on canvas {
   outline: 2px solid var(--blue);

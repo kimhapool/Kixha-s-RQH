@@ -66,6 +66,82 @@ async function run() {
       settingsPage();
       dismiss();
     });
+    // A small color chart makes duplicate effects and strength/alpha regressions observable.
+    await click("tab1");
+    const grades = await page.evaluate(() => {
+      const c = canvas(64, 32),
+        g = ctx(c),
+        p = g.createImageData(64, 32);
+      for (let i = 0; i < p.data.length; i += 4) {
+        p.data.set(
+          [
+            (i >> 2) % 256,
+            ((i * 17) >> 2) % 256,
+            ((i * 3) >> 4) % 256,
+            i % 16 === 0 ? 128 : 255,
+          ],
+          i,
+        );
+      }
+      g.putImageData(p, 0, 0);
+      const base = g.getImageData(0, 0, 64, 32).data;
+      const signatures = new Set();
+      for (const id of [...sharedFilters, ...groups.flat()]) {
+        g.putImageData(p, 0, 0);
+        adjust(c, state.a, id, 0);
+        if (g.getImageData(0, 0, 64, 32).data.some((v, i) => v !== base[i]))
+          throw Error("zero strength " + id);
+        adjust(c, state.a, id, 100);
+        const result = g.getImageData(0, 0, 64, 32).data;
+        if (result.some((v, i) => i % 4 === 3 && v !== base[i]))
+          throw Error("alpha " + id);
+        if (result.every((v, i) => v === base[i]))
+          throw Error("no change " + id);
+        signatures.add(c.toDataURL());
+      }
+      return [
+        categories,
+        signatures.size,
+        new Set(filters).size,
+        groups.map((x) => x.length),
+      ];
+    });
+    assert.deepEqual(grades, [
+      ["하늘", "바다", "야경", "기타"],
+      42,
+      43,
+      [10, 10, 10, 10],
+    ]);
+    for (let i = 0; i < 4; i++) {
+      await click("category" + i);
+      assert.deepEqual(
+        await read('$$(".filters button").map(n=>n.innerText).slice(0,2)'),
+        ["청량하게", "진하게"],
+      );
+      assert(
+        await read(
+          "tools.clientWidth===tools.scrollWidth && historyBack.length===0",
+        ),
+      );
+    }
+    await key("ArrowLeft");
+    assert.equal(await read("filterGroup"), 2);
+    await click("filter32");
+    await key("ArrowDown");
+    assert.equal(await read('$("#currentLook").textContent'), "가로등");
+    await click("category1");
+    assert.equal(await read("state.filter"), 34);
+    await click("filter21");
+    await click("undo");
+    assert.deepEqual(await read("[state.filter,filterGroup]"), [34, 2]);
+    await click("redo");
+    assert.deepEqual(await read("[state.filter,filterGroup]"), [21, 1]);
+    await click("filter0");
+    assert.equal(await read("state.filter"), 0);
+    await read("historyBack=[];historyNext=[];syncHistory()");
+    console.log(
+      "PASS 42 distinct effects, strength 0, alpha, 4 categories, keyboard, undo and reset",
+    );
     // Cover mode must never tile or expose the base, even when rotated
     // and panned to the maximum offset. Test both orientations.
     await click("tab7");

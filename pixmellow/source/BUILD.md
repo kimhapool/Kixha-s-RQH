@@ -2,7 +2,7 @@
 
 Windows 10 (build 19041 or later) or Windows 11 x64, .NET 10 SDK, PowerShell 7 and WebView2 Runtime. The installer includes .NET and the native image codec. WebView2 Evergreen is a system prerequisite.
 
-Run `./build.ps1 -Version 1.0.4` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
+Run `./build.ps1 -Version 1.0.5` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
 
 ## Update publishing
 
@@ -24,6 +24,8 @@ Point-prompt selection uses [EfficientSAM ViT-Ti](https://github.com/yformer/Eff
 | src/ti_decoder.onnx | A62F8FA5EA080447C0689418D69E58F1E83E0B7ADF9C142E2BD9BCC8045C0B11 |
 
 ## QA
+
+- Run tests/Quality.cjs with Edge and playwright-core. The color chart checks all 42 looks for distinct output, unchanged alpha and zero strength. Check the four groups in the Windows app, adjust intensity, save a PNG and compare its decoded pixels at the same resolution.
 
 - The Edge test uses a synthetic ring to check keyboard input, holes and history separately from inference. In a Windows Debug build select a texture and click a real object. Check isolated parts, holes, correction points, cancellation, transparent artwork and a saved file. Verify that no test photos are staged.
 
