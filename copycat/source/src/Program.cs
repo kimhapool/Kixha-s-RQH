@@ -11,7 +11,9 @@ static class Program {
                 if(p.MainWindowHandle!=0){ShowWindow(p.MainWindowHandle,9);SetForegroundWindow(p.MainWindowHandle);}
             return;
         }
-        Application.Run(new MainWindow());
+        var firstWindow=new MainWindow();
+        firstWindow.Show();
+        Application.Run();
     }
     [DllImport("user32")]static extern bool ShowWindow(IntPtr h,int command);
     [DllImport("user32")]static extern bool SetForegroundWindow(IntPtr h);

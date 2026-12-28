@@ -13,10 +13,11 @@ sealed partial class MainWindow:Form {
     static readonly JsonSerializerOptions json=new(JsonSerializerDefaults.Web);
     static readonly string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     static readonly string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Kixha","Copycat");
-    readonly List<Transfer> queue=[];
-    readonly List<Report> history=[];
-    Preferences prefs=new();
-    bool pumping,ready,closing;
+    static readonly List<Transfer> queue=[];
+    static readonly List<Report> history=[];
+    static Preferences prefs=new();
+    static bool pumping;
+    bool ready,closing;
     readonly System.Windows.Forms.Timer timer=new(){Interval=300};
     static T LoadData<T>(string name,T fallback){
         try{return JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(data,name)),json)??fallback;}catch{return fallback;}
@@ -30,21 +31,23 @@ sealed partial class MainWindow:Form {
         using var reader=new StreamReader(typeof(MainWindow).Assembly.GetManifestResourceStream("Copycat.ui."+name)!);
         return reader.ReadToEnd();
     }
-    public MainWindow(){
+    public MainWindow(string? initial=null){
+        startPath=initial;
         Text="Copycat";BackColor=Color.FromArgb(15,20,34);Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.CenterScreen;
         var area=Screen.PrimaryScreen!.WorkingArea;double scale=DeviceDpi/96d;
-        MinimumSize=new(Math.Min(area.Width,(int)(870*scale)),Math.Min(area.Height,(int)(570*scale)));
+        MinimumSize=new(Math.Min(area.Width,(int)(590*scale)),Math.Min(area.Height,(int)(570*scale)));
         Size=new(Math.Min(area.Width,(int)(1230*scale)),Math.Min(area.Height,(int)(794*scale)));
         MaximizedBounds=area;
-        prefs=LoadData("settings.json",new Preferences());history.AddRange(LoadData<Report[]>("history.json",[]));
+        if(windows.Count==0){prefs=LoadData("settings.json",new Preferences());history.AddRange(LoadData<Report[]>("history.json",[]));}
+        RegisterWindow();
         bool light=IsLight();
         BackColor=web.DefaultBackgroundColor=light?Color.White:Color.FromArgb(33,34,38);
         Controls.Add(web);
         var cover=new FirstFrame(BackColor);
         Controls.Add(cover);
         cover.BringToFront();
-        bool skipIntro=false;
+        bool skipIntro=startPath!=null;
         cover.MouseDown+=(_,_)=>skipIntro=true;
         Shown+=async(_,_)=>{
             try{
@@ -65,7 +68,7 @@ sealed partial class MainWindow:Form {
                 bool firstPage=true;core.NavigationStarting+=(_,e)=>{e.Cancel=!firstPage;firstPage=false;};
                 core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
                 core.WebMessageReceived+=Receive;
-                var html=Resource("index.html").Replace("%CSS%",Resource("style.css")).Replace("%JS%",Resource("icons.js")+"\n"+Resource("app.js")).Replace("%LOGO%",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Resource("mark.svg"))));
+                var html=Resource("index.html").Replace("%CSS%",Resource("style.css")).Replace("%JS%",Resource("icons.js")+"\n"+Resource("workspace.js")+"\n"+Resource("app.js")).Replace("%LOGO%",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Resource("mark.svg"))));
                 html=html.Replace("%SURFACE%",light?"light":"dark");
                 core.NavigationCompleted+=async(_,args)=>{
                     if(IsDisposed||closing||cover.IsDisposed)return;
@@ -86,7 +89,7 @@ sealed partial class MainWindow:Form {
             }
         };
         FormClosing+=HandleClose;
-        timer.Tick+=(_,_)=>{if(pumping)Status();};
+        timer.Tick+=(_,_)=>{if(Current==this){RefreshCut();if(pumping)Status();}};
         Resize+=(_,_)=>{if(ready)Send(new{type="window",max=WindowState==FormWindowState.Maximized});};
     }
     protected override CreateParams CreateParams{
@@ -95,20 +98,22 @@ sealed partial class MainWindow:Form {
     [DllImport("user32.dll")]static extern bool ReleaseCapture();
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
     void Send(object o){if(!IsDisposed&&ready)core.PostWebMessageAsJson(JsonSerializer.Serialize(o,json));}
-    void Status()=>Send(new{type="queue",jobs=queue.Select(t=>t.Snapshot()).Concat(history).Select(r=>r with {Omissions=null}).ToArray()});
-    async void Pump(){
+    static void Status()=>Broadcast(new{type="queue",jobs=queue.Select(t=>t.Snapshot()).Concat(history).Select(r=>r with {Omissions=null}).ToArray()});
+    static async void Pump(){
         if(pumping)return;
         pumping=true;
         while(queue.Count>0){
             var t=queue[0];Status();
             await Task.Run(t.Run);
             queue.RemoveAt(0);history.Insert(0,t.Snapshot());
+            if(moving.Remove(t.Id,out uint ticket)&&history[0].State=="완료")ClearCut(ticket);
             if(history.Count>50)history.RemoveRange(50,history.Count-50);
-            try{Save("history.json",history);}catch(Exception e){Send(new{type="error",error=e.Message});}
-            Status();Send(new{type="finish",job=history[0] with {Omissions=null}});
+            try{Save("history.json",history);}catch(Exception e){Broadcast(new{type="error",error=e.Message});}
+            Status();Broadcast(new{type="finish",job=history[0] with {Omissions=null}});
         }
         pumping=false;
-        if(closing)Close();else ApplyIfReady();
+        if(Current is { } active)active.ApplyIfReady();
+        else foreach(var w in windows.ToArray())if(w.closing&&!w.fadingOut)w.Close();
     }
     record Place(string Name,string Icon,string Path);
     static Place[] Places(){

@@ -37,6 +37,14 @@ record Device(string Root,string Type,bool Slow,long Free,string Format)
 static class Paths
 {
     public static readonly StringComparer Names=StringComparer.OrdinalIgnoreCase;
+    public static string Describe(Exception error)=>error switch {
+        FileNotFoundException=>"원본 파일을 찾을 수 없습니다.",
+        DirectoryNotFoundException=>"폴더를 찾을 수 없습니다. 경로를 확인하세요.",
+        UnauthorizedAccessException=>"이 항목에 접근할 권한이 없습니다.",
+        PathTooLongException=>"경로가 너무 깁니다.",
+        IOException io when (io.HResult&0xffff) is 32 or 33=>"다른 프로그램에서 사용 중인 파일입니다.",
+        _=>error.Message
+    };
     public static string Full(string s){
         if(!Path.IsPathFullyQualified(s)||s.StartsWith(@"\\?\")||s.StartsWith(@"\\.\")||s.IndexOf(':',2)>=0)
             throw new IOException("일반 드라이브 또는 공유 폴더의 전체 경로를 입력하세요.");

@@ -15,17 +15,20 @@ sealed partial class MainWindow {
     const string repo="kimhapool/Kixha-s-RQH";
     static string VersionText=>typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
     static readonly HttpClient client=new(){Timeout=TimeSpan.FromMinutes(5),MaxResponseContentBufferSize=128*1024*1024};
-    readonly System.Windows.Forms.Timer updates=new(){Interval=4*60*60*1000};
-    bool manual,checking,applying;
-    string? pending;
-    Feed? update;
+    #if !QA
+    static bool started;
+    #endif
+    static bool manual,checking,applying;
+    static string? pending;
+    static Feed? update;
     void StartUpdates(){
 #if !QA
-        updates.Tick+=(_,_)=>{if(prefs.Auto)_=CheckUpdate(false);};
+        if(started)return;started=true;
+        updates.Tick+=(_,_)=>{if(prefs.Auto&&Current is {} w)_=w.CheckUpdate(false);};
         updates.Start();if(prefs.Auto)_=CheckUpdate(false);
 #endif
     }
-    void Notify(string message)=>Send(new{type="update",message});
+    void Notify(string message)=>Broadcast(new{type="update",message});
     async Task CheckUpdate(bool user){
         if(checking||applying)return;
         checking=true;manual=user;
@@ -42,15 +45,15 @@ sealed partial class MainWindow {
             var payload=await client.GetByteArrayAsync($"https://github.com/{repo}/releases/download/copycat-v{feed.Version}/Copycat.msi");
             if(Convert.ToHexString(SHA256.HashData(payload))!=feed.Sha256)throw new InvalidDataException("설치 파일 검증 실패");
             await File.WriteAllBytesAsync(path,payload);
-            if(IsDisposed||(!prefs.Auto&&!manual))return;
+            if(Current==null||(!prefs.Auto&&!manual))return;
             update=feed;pending=path;
             if(pumping)Notify("전송 완료 후 업데이트합니다");
-            ApplyIfReady();
+            Current?.ApplyIfReady();
         }catch(Exception e){Notify("업데이트 확인 실패 · "+e.Message);}
         finally{checking=false;}
     }
     void ApplyIfReady(){
-        if(pending==null||pumping||applying||closing||confirmingExit||IsDisposed||(!prefs.Auto&&!manual))return;
+        if(pending==null||pumping||applying||closing||windows.Any(w=>w.confirmingExit)||IsDisposed||(!prefs.Auto&&!manual))return;
         try{
             using(var file=File.OpenRead(pending))
                 if(Convert.ToHexString(SHA256.HashData(file))!=update!.Sha256)throw new InvalidDataException("파일 검증 실패");
@@ -62,7 +65,8 @@ sealed partial class MainWindow {
             start.ArgumentList.Add(pending);
             start.ArgumentList.Add(update.Sha256);
             start.ArgumentList.Add(Application.ExecutablePath);
-            Process.Start(start);applying=true;Close();
+            Process.Start(start);applying=true;
+            foreach(var w in windows.ToArray())if(!w.closing)w.Close();
         }catch(Exception e){Notify(e.Message);}
     }
 }

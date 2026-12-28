@@ -42,7 +42,7 @@ sealed partial class MainWindow {
         if(exitAllowed)return;
         bool userClose=e.CloseReason==CloseReason.UserClosing;
         if(fadingOut||confirmingExit){e.Cancel=userClose;return;}
-        if(pumping){
+        if(pumping&&!windows.Any(w=>w!=this&&!w.closing)){
             e.Cancel=true;
             if(closing)return;
             confirmingExit=true;

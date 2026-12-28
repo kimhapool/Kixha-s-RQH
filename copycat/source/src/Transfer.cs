@@ -69,7 +69,7 @@ sealed class Transfer(Request request)
         }
     }
     void Error(string path,Exception e){
-        if(Interlocked.Increment(ref failed)<=40)errors.Enqueue(path+" · "+e.Message);
+        if(Interlocked.Increment(ref failed)<=40)errors.Enqueue(path+" · "+Describe(e));
     }
     public void Run(){
         lock(sync){ if(Finished)return;state="분석 중";if(gate.IsSet)timer.Start(); }

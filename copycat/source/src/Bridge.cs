@@ -16,18 +16,18 @@ sealed partial class MainWindow {
             switch(S("cmd")){
                 case "init":
                     ready=true;timer.Start();
-                    value=new{prefs,places=Places(),home,drives=await Task.Run(Drives),version=VersionText,cpu=Environment.ProcessorCount,ram=Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/1073741824d,1)};
+                    value=new{prefs,startPath,cutPaths,places=Places(),home,drives=await Task.Run(Drives),version=VersionText,cpu=Environment.ProcessorCount,ram=Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/1073741824d,1)};
                     Status();StartUpdates();
 #if QA
-                    _=Screens();
+                    if(startPath==null)_=Screens();
 #endif
                     break;
                 case "save":
-                    prefs=o.GetProperty("prefs").Deserialize<Preferences>(json)!;
-                    Save("settings.json",prefs);if(!prefs.Auto&&!manual)pending=null;
+                    SavePreferences(o.GetProperty("patch"));
                     break;
                 case "art":value=await Task.Run(()=>Artwork.Load(P(),o.GetProperty("thumb").GetBoolean()));break;
                 case "list":value=await Task.Run(()=>Listing(P(),prefs.Hidden,o.GetProperty("folders").GetBoolean()));break;
+                case "caption":Text=Path.GetFileName(P()) is {Length:>0} leaf?leaf+" — Copycat":P()+" — Copycat";break;
                 case "drives":value=await Task.Run(Drives);break;
                 case "pick":
                     using(var dialog=new FolderBrowserDialog{InitialDirectory=P(),Description="대상 폴더 선택",UseDescriptionForTitle=true})
@@ -42,12 +42,18 @@ sealed partial class MainWindow {
                     if(Directory.Exists(path))Directory.Move(path,next);else File.Move(path,next);
                     value=next;break;}
                 case "open":Process.Start(new ProcessStartInfo(P()){UseShellExecute=true});break;
-                case "clipboard":Clipboard.SetText(P());break;
-                case "drop":value=e.AdditionalObjects.OfType<CoreWebView2File>().Select(f=>f.Path).ToArray();break;
+                case "window":OpenWindows(o.GetProperty("paths").Deserialize<string[]>()!);break;
+                case "clipboard":Clipboard.SetText(P());RefreshCut();break;
+                case "copyFiles":WriteFiles(o.GetProperty("paths").Deserialize<string[]>()!,o.GetProperty("move").GetBoolean());break;
+                case "pasteFiles":{
+                    var clip=ReadFiles();
+                    value=new{paths=clip.Paths,move=clip.Move,ticket=clip.Version};break;}
+                case "escapeCut":if(cutPaths.Length>0)ClearCut(cutSequence);break;
+                case "dragFiles":BeginFileDrag(o.GetProperty("paths").Deserialize<string[]>()!,o.GetProperty("copy").GetBoolean());break;
+                case "drop":value=nativeDrag??e.AdditionalObjects.OfType<CoreWebView2File>().Select(f=>f.Path).ToArray();break;
                 case "start":{
                     var r=o.GetProperty("request").Deserialize<Request>(json)!;
-                    if(r.Sources.Length==0||closing||applying)throw new IOException("새 전송을 시작할 수 없습니다.");
-                    queue.Add(new(r));Pump();Status();break;}
+                    StartRequest(r,o.TryGetProperty("ticket",out var ticket)?ticket.GetUInt32():null);break;}
                 case "pause":queue.FirstOrDefault(t=>t.Id==S("key"))?.Pause(o.GetProperty("pause").GetBoolean());Status();break;
                 case "cancel":queue.FirstOrDefault(t=>t.Id==S("key"))?.Cancel();Status();break;
                 case "omissions":{
@@ -66,7 +72,7 @@ sealed partial class MainWindow {
                 case "close":Close();return;
             }
             Send(new{id,value});
-        }catch(Exception err){Send(new{id,error=err.Message});}
+        }catch(Exception err){Send(new{id,error=Describe(err)});}
     }
 }
 

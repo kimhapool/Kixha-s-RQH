@@ -20,6 +20,9 @@
 <label class="search"><i data-i="Search"></i><input id="search" placeholder="현재 폴더 검색" type="search" aria-label="검색"></label>
 <div class="win"><button data-i="Minus" title="최소화" id="min"></button><button data-i="Square" title="최대화 / 복원" id="max"></button><button data-i="X" title="닫기" id="close"></button></div>
 </header>
+<div class="tabbar"><div id="tabs" role="tablist" aria-label="열린 폴더"></div>
+<button id="addTab" title="새 탭  Ctrl+T" aria-label="새 탭" data-i="Plus"></button>
+<button id="addWindow" title="새 창  Ctrl+N" aria-label="새 창" data-i="AppWindow"></button></div>
 <section class="glass" id="surface">
 <div class="toolbar"><h1 id="title"></h1><span class="muted" id="count"></span>
 <button id="pin" data-i="Star" title="즐겨찾기"></button><div class="grow"></div>
