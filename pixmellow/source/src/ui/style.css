@@ -734,6 +734,10 @@ dialog .actions {
 dialog .seg {
   margin-bottom: 15px;
 }
+#saveEdge {
+  max-width: 245px;
+  font-variant-numeric: tabular-nums;
+}
 dialog .row {
   min-height: 38px;
 }

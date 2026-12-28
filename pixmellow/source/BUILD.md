@@ -2,7 +2,7 @@
 
 Windows 10 (build 19041 or later) or Windows 11 x64, .NET 10 SDK, PowerShell 7 and WebView2 Runtime. The installer includes .NET and the native image codec. WebView2 Evergreen is a system prerequisite.
 
-Run `./build.ps1 -Version 1.0.1` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
+Run `./build.ps1 -Version 1.0.2` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
 
 ## Update publishing
 
@@ -12,7 +12,9 @@ Verify the signed manifest and package together using `./tests/Verify.ps1`. Publ
 
 ## QA
 
-`dotnet build src -c Debug` builds with isolated preferences. Debug builds skip scheduled updates. The optional tests/Probe.cs harness is only compiled for Debug and must use a private local test directory. It reads a JSON string array in request.json under PIXMELLOW_TEST_ROOT, executes test expressions on the local UI and saves result.json. Use copied fixtures only. The release build excludes the probe and its environment switch.
+With Node.js, Edge and playwright-core 1.66.1 available, run `node tests/Quality.cjs` for the isolated renderer regression. It loads the bundled UI locally with a mock native bridge. Check the actual PNG, WebP and JPEG files separately in the Windows app. On a 320 × 180 fixture, add text and a thin stroke, compare 3840 × 2160 with 320 × 180, then repeat with an explicit resize and a rotated crop. Verify transparency and the last modified time guard.
+
+`dotnet build src -c Debug` builds with isolated preferences. Debug builds skip scheduled updates. Set an absolute PIXMELLOW_TEST_ROOT to keep test preferences and WebView data inside its profile subdirectory. The optional tests/Probe.cs harness is only compiled for Debug and must use a private local test directory. It reads a JSON string array in request.json under PIXMELLOW_TEST_ROOT, executes test expressions on the local UI and saves result.json. Use copied fixtures only. The release build excludes the probe and its environment switch.
 
 - Test an empty library, Explorer arguments, malformed image, natural sorting, thumbnails, EXIF and recently viewed files.
 - Check logo entrance and exit, Escape to skip, repeated photo changes and maximize/restore over another window.

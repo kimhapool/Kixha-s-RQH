@@ -1,4 +1,4 @@
-param([string]$Version='1.0.1',[switch]$Test,[switch]$Sign)
+param([string]$Version='1.0.2',[switch]$Test,[switch]$Sign)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if ($Test) {

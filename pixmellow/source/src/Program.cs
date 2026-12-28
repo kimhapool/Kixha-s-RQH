@@ -42,7 +42,8 @@ sealed partial class MainWindow : Form
     static readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web);
     static readonly string data = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kixha",
 #if DEBUG
-    "PixmellowQA"
+    Environment.GetEnvironmentVariable("PIXMELLOW_TEST_ROOT") is string root && Path.IsPathFullyQualified(root)
+        ? Path.Combine(root, "profile") : "PixmellowQA"
 #else
     "Pixmellow"
 #endif

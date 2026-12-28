@@ -145,19 +145,40 @@ function adjust(c, a, index, strength) {
   }
   g.putImageData(p, 0, 0);
 }
-function transformImage(c, op, k) {
-  const dest = canvas(op.w * k, op.h * k),
-    g = ctx(dest),
-    [x, y, w, h] = op.rect;
-  g.imageSmoothingQuality = "high";
-  g.scale(dest.width / w, dest.height / h);
-  g.translate(0.5 - x, 0.5 - y);
-  g.scale(1 / op.bw, 1 / op.bh);
-  g.rotate((op.angle * Math.PI) / 180);
-  g.scale(op.fx * op.fill, op.fy * op.fill);
-  g.drawImage(c, -op.iw / 2, -op.ih / 2, op.iw, op.ih);
-  g.resetTransform();
-  return dest;
+// Map each operation's logical pixels directly into the final bitmap.
+// A later resize or crop must never enlarge already-rasterized lettering.
+function renderPlan(ops, limit) {
+  const stages = [{ w: sourceW, h: sourceH, marks: [] }];
+  for (const op of ops) {
+    const prev = stages.at(-1);
+    if (op.type !== "transform" && op.type !== "resize") {
+      prev.marks.push(op);
+      continue;
+    }
+    const step = new DOMMatrix();
+    if (op.type === "resize") {
+      step.scaleSelf(op.w / prev.w, op.h / prev.h);
+    } else {
+      const [x, y, w, h] = op.rect;
+      step
+        .scaleSelf(op.w / w, op.h / h)
+        .translateSelf(0.5 - x, 0.5 - y)
+        .scaleSelf(1 / op.bw, 1 / op.bh)
+        .rotateSelf(op.angle)
+        .scaleSelf(op.fx * op.fill, op.fy * op.fill)
+        .translateSelf(-op.iw / 2, -op.ih / 2);
+    }
+    prev.step = step;
+    stages.push({ w: op.w, h: op.h, marks: [] });
+  }
+  const last = stages.at(-1);
+  const scale = Number.isFinite(limit) ? limit / Math.max(last.w, last.h) : 1;
+  const width = Math.max(1, Math.round(last.w * scale));
+  const height = Math.max(1, Math.round(last.h * scale));
+  last.map = new DOMMatrix().scaleSelf(width / last.w, height / last.h);
+  for (let i = stages.length - 2; i >= 0; --i)
+    stages[i].map = stages[i + 1].map.multiply(stages[i].step);
+  return { stages, width, height };
 }
 function stroke(g, op, w, h, k) {
   g.lineJoin = g.lineCap = "round";
@@ -169,10 +190,15 @@ function stroke(g, op, w, h, k) {
   if (op.points.length == 1) g.lineTo(x * w + 0.01, y * h + 0.01);
   g.stroke();
 }
-function paint(g, op, k, under) {
-  let w = g.canvas.width,
-    h = g.canvas.height;
+function paint(g, op, map, under, logicalW, logicalH) {
+  // Normalize the font and stroke sizes to output pixels, including subpixel
+  // source marks. The remaining matrix handles rotation, flip and stretch.
+  const k = Math.sqrt(Math.abs(map.a * map.d - map.b * map.c));
+  const w = logicalW * k,
+    h = logicalH * k;
+  const matrix = map.scale(1 / k, 1 / k);
   g.save();
+  if (op.type !== "mosaic") g.setTransform(matrix);
   if (op.type == "text") {
     g.fillStyle = op.color;
     g.font =
@@ -193,21 +219,25 @@ function paint(g, op, k, under) {
       ),
     );
   } else if (op.type == "mosaic") {
-    let tmp = canvas(w, h),
+    const { width, height } = g.canvas;
+    let tmp = canvas(width, height),
       t = ctx(tmp);
+    t.setTransform(matrix);
     t.strokeStyle = "#fff";
     stroke(t, op, w, h, k);
+    t.resetTransform();
     t.globalCompositeOperation = "source-in";
     if (op.mode == 0) {
       let size = Math.max(2, op.power * 0.65 * k);
-      let small = drawScaled(under, w / size, h / size);
+      let small = drawScaled(under, width / size, height / size);
       t.imageSmoothingEnabled = false;
-      t.drawImage(small, 0, 0, w, h);
+      t.drawImage(small, 0, 0, width, height);
     } else {
       t.filter = "blur(" + Math.max(0.6, op.power * 0.45 * k) + "px)";
       t.drawImage(under, 0, 0);
     }
     g.drawImage(tmp, 0, 0);
+    tmp.width = 1;
   } else {
     g.strokeStyle = op.color;
     if (op.mode == 1) g.globalAlpha = 0.42;
@@ -216,33 +246,48 @@ function paint(g, op, k, under) {
   }
   g.restore();
 }
-function renderImage(limit, extra = null) {
+function renderImage(limit, extra = null, exporting = false) {
   const ops = extra ? [...state.ops, extra] : state.ops;
-  let k = Math.min(1, limit / Math.max(sourceW, sourceH));
-  let c = drawScaled(photo, sourceW * k, sourceH * k);
-  adjust(c, state.a, state.filter, state.strength);
-  let layer = null;
-  function flatten() {
-    if (layer) {
-      ctx(c).drawImage(layer, 0, 0);
-      layer = null;
-    }
+  const { stages, width, height } = renderPlan(ops, limit);
+  const out = canvas(width, height),
+    g = ctx(out);
+  const base = stages[0];
+  let background = photo;
+  if (state.a.some(Boolean) || (state.filter && state.strength)) {
+    // Keep detail filters in source pixels even for small photos enlarged for export.
+    const k = exporting
+      ? 1
+      : Math.min(
+          1,
+          Math.max(
+            limit / Math.max(sourceW, sourceH),
+            Math.min(
+              4096 / Math.max(sourceW, sourceH),
+              Math.hypot(base.map.a, base.map.b),
+              Math.hypot(base.map.c, base.map.d),
+            ),
+          ),
+        );
+    background = drawScaled(photo, sourceW * k, sourceH * k);
+    adjust(background, state.a, state.filter, state.strength);
   }
-  for (let op of ops) {
-    if (op.type == "transform" || op.type == "resize") {
-      flatten();
-      k = Math.min(1, limit / Math.max(op.w, op.h));
-      c =
-        op.type == "resize"
-          ? drawScaled(c, op.w * k, op.h * k)
-          : transformImage(c, op, k);
-    } else {
-      if (!layer) layer = canvas(c.width, c.height);
-      paint(ctx(layer), op, k, c);
-    }
+  g.imageSmoothingQuality = "high";
+  g.setTransform(base.map);
+  g.drawImage(background, 0, 0, sourceW, sourceH);
+  g.resetTransform();
+  if (background !== photo) background.width = 1;
+  let layer;
+  for (const stage of stages) {
+    if (!stage.marks.length) continue;
+    layer ??= canvas(width, height);
+    const ink = ctx(layer);
+    ink.clearRect(0, 0, width, height);
+    for (const mark of stage.marks)
+      paint(ink, mark, stage.map, out, stage.w, stage.h);
+    g.drawImage(layer, 0, 0);
   }
-  flatten();
-  return c;
+  if (layer) layer.width = 1;
+  return out;
 }
 function distribution(c) {
   let small = drawScaled(c, 180, 120),

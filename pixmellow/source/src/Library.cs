@@ -250,7 +250,8 @@ sealed partial class MainWindow
                             exif.SetValue(ExifTag.Orientation, (ushort)1); exif.RemoveThumbnail(); im.SetProfile(exif);
                         }
                     }
-                    im.Quality = 95;
+                    im.Quality = format == MagickFormat.Jpeg ? 98U : 95U;
+                    if (format == MagickFormat.WebP) im.Settings.SetDefine(MagickFormat.WebP, "lossless", "true");
                     if (format is MagickFormat.Jpeg or MagickFormat.Bmp) { im.BackgroundColor = MagickColors.White; im.Alpha(AlphaAction.Remove); }
                     im.Write(tmp, format);
                     var verify = new MagickImageInfo(tmp);

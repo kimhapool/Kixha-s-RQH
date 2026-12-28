@@ -434,7 +434,7 @@ function addText() {
     $("#text").value = "";
   }
 }
-function applySize() {
+function applySize(explicit = false) {
   const { w, h } = sizeTool;
   if (
     !Number.isInteger(w) ||
@@ -448,7 +448,14 @@ function applySize() {
     toast("한 변 1~32,000px, 8천만 화소 이하로 입력하세요");
     return false;
   }
-  if (w != dims()[0] || h != dims()[1]) opAdd({ type: "resize", w, h });
+  if (
+    w != dims()[0] ||
+    h != dims()[1] ||
+    ((explicit || sizeTool.changed) &&
+      !state.ops.some((op) => op.type === "resize"))
+  )
+    opAdd({ type: "resize", w, h });
+  sizeTool.changed = false;
   sizeTool.pct = 100;
   buildTools();
   return true;
@@ -510,7 +517,15 @@ function render(fast = false) {
       : null;
   [outputW, outputH] = dims();
   let c = renderImage(
-    fast ? 900 : Math.min(2100, Math.max(1120, innerWidth * devicePixelRatio)),
+    fast
+      ? 900
+      : Math.min(
+          3072,
+          Math.max(
+            1120,
+            Math.max(innerWidth - 288, innerHeight - 52) * devicePixelRatio,
+          ),
+        ),
     extra,
   );
   preview.width = c.width;
@@ -528,6 +543,7 @@ function drawOverlay() {
     w = surface.width,
     h = surface.height,
     k = w / outputW;
+  const map = new DOMMatrix().scaleSelf(k, h / outputH);
   g.clearRect(0, 0, w, h);
   let px = w / Math.max(1, surface.getBoundingClientRect().width);
   if (tab == 2) {
@@ -565,12 +581,12 @@ function drawOverlay() {
     g.stroke();
   }
   if (tab == 4 && textTool.text)
-    paint(g, { ...textTool, type: "text" }, k, preview);
+    paint(g, { ...textTool, type: "text" }, map, preview, outputW, outputH);
   if (gesture?.points) {
     if (gesture.type == "pen" && gesture.mode == 2) {
       let overlay = renderImage(Math.max(w, h), gesture);
       g.drawImage(overlay, 0, 0, w, h);
-    } else paint(g, gesture, k, preview);
+    } else paint(g, gesture, map, preview, outputW, outputH);
   }
   if (cursor && [3, 5].includes(tab)) {
     g.beginPath();
@@ -736,6 +752,7 @@ tools.oninput = (e) => {
       if (!t.checked) return;
       v = sizeTool.w;
     }
+    if (t.id !== "lock") sizeTool.changed = true;
     if (t.id == "pct") {
       sizeTool.w = Math.round((w * v) / 100);
       sizeTool.h = Math.round((h * v) / 100);
@@ -815,8 +832,59 @@ function cancelEdit(exit = false) {
       btn("discard", "변경 사항 버리기", "", "danger"),
   );
 }
+const qualityEdge = 3840;
+function saveSizes() {
+  const [w, h] = dims(),
+    edge = Math.max(w, h);
+  const fixed = state.ops.some((op) => op.type === "resize");
+  const annotated = state.ops.some(
+    (op) =>
+      op.type === "text" ||
+      op.type === "mosaic" ||
+      (op.type === "pen" && op.mode !== 2),
+  );
+  const high = !fixed && edge < qualityEdge ? qualityEdge : edge;
+  return { edge, high, preferred: annotated ? high : edge };
+}
+function sizeLabel(edge) {
+  const [w, h] = dims(),
+    k = edge / Math.max(w, h);
+  return (
+    [w, h]
+      .map((n) => Math.max(1, Math.round(n * k)).toLocaleString("ko-KR"))
+      .join(" × ") + " px"
+  );
+}
+function resolutionChoice() {
+  const { edge, high, preferred } = saveSizes();
+  if (edge === high)
+    return (
+      '<div class="row"><span>저장 크기</span><span>' +
+      sizeLabel(edge) +
+      "</span></div>"
+    );
+  const option = (n, name) =>
+    '<option value="' +
+    n +
+    '" ' +
+    (n === preferred ? "selected" : "") +
+    ">" +
+    name +
+    " · " +
+    sizeLabel(n) +
+    "</option>";
+  return (
+    '<label class="row">저장 크기<select id="saveEdge">' +
+    option(high, "고화질") +
+    option(edge, "편집 크기") +
+    "</select></label>"
+  );
+}
 async function save(copy) {
   if (busy || !editor || !applyPending()) return;
+  const { edge, high, preferred } = saveSizes();
+  const chosen = dlg.open ? Number($("#saveEdge")?.value) : null;
+  const target = chosen === edge || chosen === high ? chosen : preferred;
   dismiss();
   busy = true;
   body.inert = true;
@@ -824,7 +892,7 @@ async function save(copy) {
   try {
     await document.fonts.ready;
     await new Promise((r) => setTimeout(r, 40));
-    let out = renderImage(Infinity);
+    let out = renderImage(target, null, true);
     const bytes = await new Promise((ok, bad) =>
       out.toBlob((b) => {
         if (!b) {
@@ -837,6 +905,7 @@ async function save(copy) {
         r.readAsDataURL(b);
       }, "image/png"),
     );
+    out.width = 1;
     let id = await ask("save", { key, stamp: cur.stamp, copy, bytes });
     if (id) {
       rotation = 0;
@@ -853,7 +922,7 @@ function done() {
   let can = /\.(png|jpe?g|jfif|webp|bmp|tiff?)$/i.test(cur.name);
   modal(
     "편집한 사진 저장",
-    "",
+    resolutionChoice(),
     btn("dismiss", "취소") +
       btn("saveCopy", "복사본으로 저장", "", can ? "" : "primary") +
       (can ? btn("save", "저장", "", "primary") : ""),
@@ -893,7 +962,7 @@ Object.assign(cmds, {
     initTab();
     buildTools();
   },
-  applySize,
+  applySize: () => applySize(true),
 });
 el("original").onkeydown = (e) => {
   if (e.key == "Enter" || e.key == " ") {

@@ -125,6 +125,7 @@ function modal(title, content, actions, onClose) {
     call("overlay", { on: true });
     dlg.showModal();
   }
+  dlg.onchange = null;
   modalClose = onClose;
   dlg.innerHTML =
     "<h2>" +
@@ -769,7 +770,13 @@ function zoom(
 }
 window.addEventListener("resize", () => {
   place();
-  if (editor) drawOverlay();
+  if (editor) {
+    drawOverlay();
+    clearTimeout(settlePreview);
+    settlePreview = setTimeout(() => {
+      if (editor && !busy) render();
+    }, 150);
+  }
 });
 let swipeTimer,
   pan = null;
