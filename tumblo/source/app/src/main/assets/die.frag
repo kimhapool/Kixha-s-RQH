@@ -160,5 +160,9 @@ void main(){
  vec2 pt=coord*span;
  bool hit; vec3 result=scene(pt,hit);
  vec2 edge2=max(abs(coord)-.184,0.); float mask=1.-smoothstep(.185,.313,length(edge2)); if(hit) mask=1.;
- frag=vec4(mix(bg,result,mask),1.);
+ if(hit){frag=vec4(result,1.);return;}
+ vec3 shadow=mix(bg,result,mask);
+ float alpha=clamp(max(max(abs(shadow.r-bg.r),abs(shadow.g-bg.g)),abs(shadow.b-bg.b))*5.5,0.,1.);
+ if(alpha<.003)discard;
+ frag=vec4(clamp(bg+(shadow-bg)/alpha,0.,1.),alpha);
 }

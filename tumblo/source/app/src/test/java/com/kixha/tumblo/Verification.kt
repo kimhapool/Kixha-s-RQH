@@ -2,51 +2,64 @@ package com.kixha.tumblo
 
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
-import java.nio.ByteBuffer
+import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 class Verification {
-    @Test fun orientations(){
-        val data=FloatArray(72*97*7)
-        ByteBuffer.wrap(File("src/main/assets/toss.bin").readBytes()).asFloatBuffer().get(data)
-        val axes=listOf(1f,0f,-1f)
-        val poses=mutableListOf<Pose>()
-        for(a in axes)for(b in axes)for(c in axes){
-            if(abs(a)+abs(b)+abs(c)!=1f)continue
-            for(x in axes)for(y in axes)for(z in axes){
-                if(abs(x)+abs(y)+abs(z)!=1f||a*x+b*y+c*z!=0f)continue
-                poses.add(Pose(floatArrayOf(a,b,c,x,y,z,b*z-c*y,c*x-a*z,a*y-b*x)))
+    @Test fun meshes(){
+        for(n in 2..100){
+            val solid=Solid(BigInteger.valueOf(n.toLong()))
+            assertEquals(n,solid.n)
+            if(n>=4)assertEquals(n,solid.facets.size)
+            for(i in 0 until n){
+                assertTrue("radius $n $i",solid.facets[i].radius>.001f)
+                assertEquals(i,solid.highest(solid.aligned(i)))
             }
         }
-        assertEquals(24,poses.size)
-        for(pose in poses){
-            val counts=IntArray(7)
-            for(variant in 0..11){
-                val outcomes=mutableSetOf<Int>()
-                for(face in 0..5){
-                    val roll=Throw(data,face*12+variant,pose)
-                    assertArrayEquals(pose.r,roll.sample(0f).pose.r,.001f)
-                    val end=roll.end
-                    assertArrayEquals(end.r,roll.sample(.999999f).pose.r,.003f)
-                    outcomes.add(end.face())
-                    counts[end.face()]++
-                    if(end.face()==6)assertEquals(1f,abs(end.r[0]),.001f)
-                    for(k in 0..96){
-                        val s=roll.sample(k/96f)
-                        val a=s.pose.r
-                        val h=.36f+.64f*(abs(a[3])+abs(a[4])+abs(a[5]))
-                        assertTrue(s.y+.0001f>=h)
-                        for(row in 0..2){
-                            val v=row*3
-                            assertEquals(1f,a[v]*a[v]+a[v+1]*a[v+1]+a[v+2]*a[v+2],.001f)
-                        }
-                    }
+    }
+    @Test fun collisionAndLanding(){
+        for(n in listOf(2L,3,4,5,6,7,8,10,12,20,37,100,101,Long.MAX_VALUE)){
+            val solid=Solid(BigInteger.valueOf(n))
+            val tray=Tray(solid,solid.rest(List(9){BigInteger.ZERO}),74L)
+            for(i in 0..122){
+                val samples=tray.sample(i*10f)
+                for(s in samples){
+                    assertTrue("floor $i",s.y>=solid.height(s.pose)-.0001f)
+                    assertEquals(1f,s.pose.rotate(X).size,.0001f)
+                    assertTrue(s.x.isFinite() && s.z.isFinite())
                 }
-                assertEquals(6,outcomes.size)
             }
-            assertArrayEquals(intArrayOf(0,12,12,12,12,12,12),counts)
+            val final=tray.sample(DURATION)
+            assertTrue("wall $n",tray.wallHits>0)
+            assertTrue("floor $n",tray.floorHits>0)
+            assertTrue("pair $n",tray.pairHits>0)
+            for((i,s) in final.withIndex()){
+                assertTrue(s.value.signum()>0 && s.value<=solid.sides)
+                if(!solid.barrel)assertEquals(s.value.toInt(),(solid.highest(s.pose)+s.offset)%solid.n+1)
+                assertEquals(home(i,9).x,s.x,.0001f)
+            }
+        }
+    }
+    @Test fun independentOfRefreshRate(){
+        val model=Solid(SIX)
+        val start=model.rest(List(9){BigInteger.ZERO})
+        val world=Tray(model,start,44L)
+        for(i in 0..72)world.sample(i*16.66f)
+        assertEquals(Tray(model,start,44L).sample(DURATION),world.sample(DURATION))
+    }
+    @Test fun hugeSidesAndVisiblePage(){
+        for(n in listOf(SIX,HUNDRED,HUNDRED+BigInteger.ONE,BigInteger.valueOf(Long.MAX_VALUE),BigInteger.TEN.pow(120)+SIX)){
+            val values=listOf(BigInteger.ONE,n,SIX,BigInteger.ONE)
+            val b=Batch(22,42L,n,2,values)
+            assertEquals(values,b.faces(2))
+            val all=(0L..b.last).flatMap(b::faces)
+            assertTrue(all.all{it.signum()>0 && it<=n})
+            val stats=b.aggregate(AtomicBoolean(false)){}!!
+            assertEquals(all.fold(BigInteger.ZERO,BigInteger::add),stats.total)
+            assertEquals(all.count{it==n}.toLong(),stats.maximums)
+            assertEquals(22L,stats.count)
+            assertEquals(if(n<=HUNDRED)n.toInt() else 10,stats.hits.size)
         }
     }
     @Test fun sumAndPaging(){
@@ -57,10 +70,10 @@ class Verification {
             var sum=0L
             for(page in b.last downTo 0L){
                 val values=b.faces(page)
-                assertTrue(values.all{it in 1..6})
-                seen+=values.size
-                sum+=values.sum()
-                values.forEach{counts[it-1]++}
+                assertTrue(values.all{it.toInt() in 1..6})
+                seen+=values.size.toLong()
+                sum+=values.sumOf{it.toLong()}
+                values.forEach{counts[it.toInt()-1]++}
             }
             assertEquals(n,seen)
             val totals=b.aggregate(AtomicBoolean(false)){}!!
@@ -69,10 +82,34 @@ class Verification {
             assertEquals(n,totals.count)
         }
     }
+    @Test fun virtualSectors(){
+        val size=BigInteger.valueOf(101)
+        val barrel=Solid(size)
+        val p=barrel.support(Q(),Y)
+        assertEquals(.96f,p.y,.00001f)
+        assertEquals(.96f*tan(PI.toFloat()/101),p.z,.00001f)
+        val huge=Solid(BigInteger.TEN.pow(1000))
+        assertTrue(huge.facets.size<50)
+        assertEquals(.96f,huge.support(Q(),Z).z,.00001f)
+    }
+    @Test fun binsAndEndpoints(){
+        for(n in listOf(101,223,1000000,Int.MAX_VALUE)){
+            val b=Batch(13_741,1L,BigInteger.valueOf(n.toLong()))
+            val histogram=LongArray(10)
+            var total=0L
+            for(i in 0..b.last)for(v in b.faces(i)){
+                total+=v.toLong()
+                histogram[((v.toLong()-1)*10/n).toInt()]++
+            }
+            val stats=b.aggregate(AtomicBoolean(false)){}!!
+            assertEquals(BigInteger.valueOf(total),stats.total)
+            assertArrayEquals(histogram,stats.hits)
+        }
+    }
     @Test fun maxAndCancel(){
         val b=Batch(Long.MAX_VALUE,275L)
         assertEquals(Long.MAX_VALUE,b.last*9+b.faces(b.last).size)
-        assertArrayEquals(b.faces(b.last),b.faces(b.last))
+        assertEquals(b.faces(b.last),b.faces(b.last))
         assertNull(b.aggregate(AtomicBoolean(true)){})
     }
     @Test fun sumBeyondLong(){

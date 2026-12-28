@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.*
 import android.widget.TextView
 import kotlin.math.*
+import java.math.BigInteger
 
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
@@ -77,11 +78,13 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private val diePush=Fade(0f)
     private val rollPush=Fade(0f)
     private val switchPush=Fade(0f)
-    private val bank=MotionBank(host)
+    private val entropy=java.security.SecureRandom()
+    private var sides=prefs.getString("sides",null)?.toBigIntegerOrNull()?.takeIf{it>=BigInteger.valueOf(2)}?:SIX
+    private var solid=Solid(sides)
     private var count=prefs.getLong("count",1L).coerceAtLeast(1L)
     private var page=state?.getLong("page")?.coerceIn(0,(count-1)/9)?:0L
-    private var batch=state?.takeIf{it.containsKey("seed")}?.let{Batch(count,it.getLong("seed"))}
-    private var summary:Breakdown?=state?.getLongArray("hits")?.let(::Breakdown)
+    private var batch=state?.takeIf{it.containsKey("seed")}?.let{Batch(count,it.getLong("seed"),sides,it.getLong("simPage",-1L),it.getStringArray("landings")?.map(::BigInteger)?:emptyList())}
+    private var summary:Breakdown?=state?.getLongArray("hits")?.let{Breakdown(it,sides,BigInteger(state.getString("total")!!),state.getLong("max"))}
     private val sum get()=summary?.formatted
     private var processed=0L
     private var progress="0%"
@@ -90,8 +93,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private var abort=java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val length get()=min(9L,count-page*9).toInt()
-    private var poses=List(length){Pose.initial}
-    private var toss:List<Throw>?=null
+    private var poses=solid.rest(List(length){BigInteger.ZERO})
+    private var toss:Tray?=null
     private var start=0L
     private var landed=-5000L
     private var previous=false
@@ -101,6 +104,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private var lightBars:Boolean?=null
     private var dialog:android.app.Dialog?=null
     private val surface=DieView(host)
+    private val facets=FacetedView(host)
+    private val selector=FaceSelector(host)
     private val die=Control(host)
     private val button=RollButton(host)
     private val toggle=ThemeSwitch(host)
@@ -108,7 +113,7 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private val shake=ShakeSwitch(host).apply { checked=prefs.getBoolean("shake",true) }
     private val sensor:ShakeInput=ShakeInput(host) {
         if(ready && shake.checked && hasWindowFocus() && dialog?.isShowing!=true &&
-            !calculating && toss==null && !die.isPressed && !button.isPressed && !shake.isPressed && !toggle.isPressed && !settings.isPressed &&
+            !calculating && toss==null && !die.isPressed && !button.isPressed && !shake.isPressed && !toggle.isPressed && !settings.isPressed && !selector.isPressed &&
             controls.none{it.isPressed})roll(true)
     }
     private val minus=Adjust(host,-1)
@@ -158,7 +163,7 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         clipChildren=false
         setWillNotDraw(false)
         setBackgroundColor(Palette(theme.value).bg)
-        (listOf(surface,title,die,tally,number,hint,details,meter,button,toggle,shake,settings)+controls).forEach {addView(it)}
+        (listOf(surface,facets,selector,title,die,tally,number,hint,details,meter,button,toggle,shake,settings)+controls).forEach {addView(it)}
         shake.visibility=if(sensor.supported)VISIBLE else GONE
         fun changeShake() {
             shake.checked=!shake.checked
@@ -187,7 +192,7 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         }
         button.setOnClickListener { if(calculating)cancelBatch() else roll(false) }
         details.setOnClickListener {
-            summary?.let { dialog=showBreakdown(Palette(theme.value),it) }
+            summary?.let { dialog=showBreakdown(Palette(theme.value),it,page,poses.map{shot->shot.value}) }
         }
         die.setOnClickListener { roll(true) }
         die.onSwipe={ delta->if(count>9&&toss==null)showPage(page+delta) }
@@ -198,6 +203,16 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         next.contentDescription="다음 주사위 보기"
         minus.setOnClickListener { if(count>1) change(count-1) }
         plus.setOnClickListener { if(count<Long.MAX_VALUE) change(count+1) }
+        selector.setOnClickListener {
+            dialog=chooseSides(Palette(theme.target),sides){n->
+                if(n!=sides && toss==null){
+                    sides=n
+                    solid=Solid(n)
+                    prefs.edit().putString("sides",n.toString()).apply()
+                    change(count,true)
+                }
+            }
+        }
         qty.setOnClickListener {
             dialog=chooseValue(host,Palette(theme.value),"주사위 개수",count,Long.MAX_VALUE){change(it)}
         }
@@ -216,8 +231,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         }
         recover()
     }
-    private fun change(n:Long){
-        if(n==count||toss!=null)return
+    private fun change(n:Long,reset:Boolean=false){
+        if((!reset && n==count)||toss!=null)return
         abort.set(true)
         count=n
         page=0L
@@ -233,8 +248,10 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         recover()
     }
     private fun recover(){
-        val faces=batch?.faces(page)
-        poses=List(length){i->if(faces==null)Pose.initial else bank.roll(Pose.initial,faces[i]).end}
+        poses=solid.rest(batch?.faces(page)?:List(length){BigInteger.ZERO})
+        surface.visibility=if(solid.cube)VISIBLE else GONE
+        facets.visibility=if(solid.cube)GONE else VISIBLE
+        lastDie=null
         landed=-5000L
         describe()
         requestLayout()
@@ -246,7 +263,11 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         val last=page*9+length
         val text=fmt(count)
         val active=toss==null
-        qty.label=text+"개"
+        selector.isEnabled=active
+        selector.label=sides.short(6)+"면"
+        selector.contentDescription="주사위 "+sides.printed()+"면, 면 수 변경"
+        selector.invalidate()
+        qty.label=if(text.length<=12)text+"개" else text.take(3)+"…"+text.takeLast(3)+"개"
         qty.contentDescription="주사위 "+text+"개, 개수 직접 입력"
         range.label=when {first==last -> fmt(first)+"번"; last<100000000L -> fmt(first)+" – "+fmt(last); else -> fmt(first)+"번부터"}
         range.contentDescription=fmt(first)+"번부터 "+fmt(last)+"번, 번호로 이동"
@@ -263,23 +284,25 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         button.isEnabled=active||calculating
         tally.text=when{
             calculating -> "합계 계산 중"
-            !active && count>ASYNC_THRESHOLD -> "계산 완료"
+            !active -> "굴리는 중"
             wasCancelled -> "계산 취소됨"
             batch==null -> "굴리기 전"
             else -> "합계"
         }
-        val showDetails=active && summary!=null && count>1
+        val showDetails=active && summary!=null && (count>1 || sides>HUNDRED)
         val showProgress=calculating
         details.visibility=if(showDetails)VISIBLE else GONE
         hint.visibility=if(showDetails||showProgress||!active)INVISIBLE else VISIBLE
         meter.visibility=if(showProgress)VISIBLE else GONE
         if(showDetails){
-            val six=fmt(summary!!.hits[5])
-            details.sixes=six+"회"
-            details.contentDescription="6이 나온 횟수 "+six+"회, 전체 눈별 횟수 보기"
+            val high=fmt(summary!!.maximums)
+            details.cube=solid.cube
+            details.sixes=if(solid.cube)high+"회" else if(count==1L)"D"+sides.short(6) else "최대 눈 "+high+"회"
+            details.label=if(solid.cube)"눈별 횟수" else "결과 상세"
+            details.contentDescription="최대 눈이 나온 횟수 "+high+"회, 전체 결과 상세 보기"
             details.invalidate()
         }
-        val values=batch?.faces(page)?.joinToString(", ")
+        val values=if(batch!=null)poses.joinToString(", "){it.value.toString()} else null
         die.contentDescription=when {
             calculating -> "합계 계산 중 "+progress
             !active -> "주사위 굴리는 중"
@@ -308,7 +331,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         abort.set(true)
         val token=java.util.concurrent.atomic.AtomicBoolean(false)
         abort=token
-        if(count<=ASYNC_THRESHOLD){summary=current.aggregate(token){};return}
+        if((count<=ASYNC_THRESHOLD && sides.bitLength()<=384) || count<=9){summary=current.aggregate(token){};return}
+        if(!ready)return
         kotlin.concurrent.thread(name="Tumblo tally",isDaemon=true){
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             val result=current.aggregate(token){done->post{
@@ -332,17 +356,14 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
     private fun roll(byDie:Boolean) {
         if(!ready||toss!=null||calculating)return
         previous=batch!=null
-        previousGold=previous&&poses.any {it.face()==6}
+        previousGold=previous&&poses.any {it.value==sides}
         start=SystemClock.uptimeMillis()
-        val current=Batch(count,bank.seed())
-        batch=current
+        batch=null
         summary=null
         wasCancelled=false
         progress="0%"
         processed=0L
-        beginSum()
-        val faces=current.faces(page)
-        toss=poses.mapIndexed{i,pose->bank.roll(pose,faces[i])}
+        toss=Tray(solid,poses,entropy.nextLong(),entropy)
         die.isEnabled=false
         button.isEnabled=calculating
         val fx=if(byDie)diePush else rollPush
@@ -353,9 +374,11 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         paintFrame()
     }
     private fun settle(now:Long,notify:Boolean) {
-        val end=toss?.map{it.end}?:return
-        poses=end
+        val tray=toss?:return
+        poses=tray.sample(DURATION)
+        batch=Batch(count,tray.seed,sides,page,poses.map{it.value})
         toss=null
+        beginSum()
         landed=if(notify&&ValueAnimator.areAnimatorsEnabled())now else now-1200
         button.isEnabled=true
         die.isEnabled=true
@@ -388,6 +411,8 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
             meter.color=colors.accent
             meter.track=blend(colors.bg,colors.secondary,.22f)
             meter.invalidate()
+            selector.ink=colors
+            selector.invalidate()
             settings.ink=colors
             settings.invalidate()
             shake.ink=colors
@@ -398,21 +423,18 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
             lastInk=light
         }
         val dt=(now-start).toFloat()
-        val duration=if(length==1)900f else 990f
+        val duration=DURATION
         if(toss!=null&&(dt>=duration||!ValueAnimator.areAnimatorsEnabled()))settle(now,true)
         val act=toss
         val elapsed=(now-landed).toFloat()
         val arrive=if(act==null)step(elapsed,0f,200f) else 1f-step(dt,0f,83f)
-        val hasSix=poses.any{it.face()==6}
+        val hasSix=poses.any{it.value==sides}
         val amber=if(act!=null){if(previousGold)1f-step(dt,0f,70f) else 0f}
             else if(hasSix)step(elapsed,0f,92f) else 0f
         val halo=if(hasSix&&act==null)step(elapsed,0f,95f)*(1f-step(elapsed,112f,600f)) else 0f
         val idle=if(act!=null&&!previous)1f-step(dt,0f,70f) else if(batch==null)1f else 0f
-        val shots=act?.mapIndexed{i,path->
-            val delay=if(length==1)0f else (i*47%89).toFloat()
-            path.sample(((dt-delay)/900f).coerceIn(0f,1f))
-        }?:poses.map{Shot(it)}
-        val value=if(batch==null)"-" else sum?:progress
+        val shots=act?.sample(dt)?:poses
+        val value=if(batch==null)"-" else summary?.let{if(it.formatted.length>22)it.total.short(16) else it.formatted}?:progress
         if(calculating){
             meter.fraction=(processed.toDouble()/count).toFloat()
             meter.invalidate()
@@ -426,7 +448,10 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         number.scaleX=.8f+.2f*arrive
         number.scaleY=number.scaleX
         val scene=Scene(shots,light,colors.bg,idle,amber,halo,diePush.value,span)
-        if(lastDie!=scene){surface.present(scene);lastDie=scene}
+        if(lastDie!=scene){
+            if(solid.cube)surface.present(scene) else facets.present(solid,scene)
+            lastDie=scene
+        }
         val blocked=if(calculating)0f else if(act==null)step(100f-elapsed,0f,100f) else step(dt,0f,90f)
         val amount=light+rollPush.value*3f+blocked*5f+halo*7f
         if(amount!=lastButton){
@@ -454,8 +479,16 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         if(abs(px-number.textSize)>.1f)number.setTextSize(TypedValue.COMPLEX_UNIT_PX,px)
     }
     fun save(b:Bundle){
-        batch?.let {b.putLong("seed",it.seed)}
-        summary?.let{b.putLongArray("hits",it.hits)}
+        batch?.let {
+            b.putLong("seed",it.seed)
+            b.putLong("simPage",it.physicalPage)
+            b.putStringArray("landings",it.physical.map{n->n.toString()}.toTypedArray())
+        }
+        summary?.let{
+            b.putLongArray("hits",it.hits)
+            b.putString("total",it.total.toString())
+            b.putLong("max",it.maximums)
+        }
         b.putLong("page",page)
     }
     private fun syncSensor(){
@@ -572,6 +605,7 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         val tex=d(canvasSize).coerceIn(2,840)
         if(lastFixed!=tex){surface.holder.setFixedSize(tex,tex);lastFixed=tex}
         place(surface,lhs,cy,canvasSize,canvasSize)
+        place(facets,lhs,cy,canvasSize,canvasSize)
         val inset=if(wide)max(26f,(col-btnW)/2+12f) else min(40f,col*.105f)
         val offset=col/2-min(inset,max(24f,(col-246f)/2))
         val titleWidth=min(112f,2f*offset-108f).coerceAtLeast(1f)
@@ -587,10 +621,14 @@ internal class Table @JvmOverloads constructor(context:Context, state:Bundle?=nu
         place(hint,rhs,infoY,bodyW,hintH)
         place(details,rhs,min(infoY,qtyY-48f),min(bodyW,308f),48f)
         place(meter,rhs,infoY,min(236f,bodyW-24f),5f)
-        val qWidth=(if(count<1000)78f else if(count<1000000)102f else 206f).coerceAtMost(col-108f)
-        place(minus,rhs-qWidth/2-24f,qtyY,48f,48f)
-        place(qty,rhs,qtyY,qWidth,48f)
-        place(plus,rhs+qWidth/2+24f,qtyY,48f,48f)
+        val panelWidth=min(col-16f,378f)
+        val selectorW=min(if(sides<=HUNDRED)86f else 119f,panelWidth*.36f)
+        val qWidth=min(if(count<1000)78f else 132f,panelWidth-selectorW-106f).coerceAtLeast(48f)
+        val cx=rhs+(selectorW+10f)/2
+        place(selector,rhs-(qWidth+106f)/2,qtyY,selectorW,48f)
+        place(minus,cx-qWidth/2-24f,qtyY,48f,48f)
+        place(qty,cx,qtyY,qWidth,48f)
+        place(plus,cx+qWidth/2+24f,qtyY,48f,48f)
         pocket.set(minus.left.toFloat(),minus.top.toFloat(),plus.right.toFloat(),plus.bottom.toFloat())
         val pageW=min(col-108f,if(count<=9999)124f else 188f).coerceAtLeast(60f)
         place(back,lhs-pageW/2-24f,stageTop-24f,48f,48f)

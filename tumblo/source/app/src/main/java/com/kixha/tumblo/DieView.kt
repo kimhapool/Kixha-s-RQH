@@ -16,7 +16,7 @@ internal class DieView(context: Context) : GLSurfaceView(context), GLSurfaceView
             gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
         }
     """.trimIndent()
-    @Volatile private var frame=Scene(listOf(Shot(Pose.initial)),0f,0xff2a2d32.toInt(),1f,0f,0f,0f,3.5f)
+    @Volatile private var frame=Scene(listOf(Shot(Q(),0f,0f,1f,0f,java.math.BigInteger.ZERO)),0f,0xff2a2d32.toInt(),1f,0f,0f,0f,3.5f)
     private var px=1
     private var program=0
     private val uniforms=HashMap<String,Int>()
@@ -52,6 +52,8 @@ internal class DieView(context: Context) : GLSurfaceView(context), GLSurfaceView
         uniforms.clear()
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_DITHER)
+        glEnable(GL_BLEND)
+        glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA)
     }
     override fun onSurfaceChanged(gl:GL10?, w:Int,h:Int) {
         px=w
@@ -72,27 +74,24 @@ internal class DieView(context: Context) : GLSurfaceView(context), GLSurfaceView
         set("whiteMode",scene.light)
         val n=scene.shots.size
         val cols=when(n){1->1;in 2..4->2;else->3}
-        val rows=(n+cols-1)/cols
-        val tile=px/cols
-        val span=if(n==1)scene.span else 2.94f
-        set("width",tile.toFloat())
-        set("span",span)
-        for((i,v) in scene.shots.withIndex()){
-            val row=i/cols
-            val width=minOf(n-row*cols,cols)
-            val x=(px-tile*width)/2+(i%cols)*tile
-            val y=(px-tile*rows)/2+(rows-1-row)*tile
+        val base=if(n==1)scene.span else 2.94f
+        val unit=px/(cols*base)
+        for(v in scene.shots.sortedBy { it.y+.24f*it.z }){
+            val u=unit*(1f-(if(n==1).31f else .19f)*v.zoom)
+            val tilt=.285f*v.zoom
+            val tile=(u*4.6f).toInt()
+            val x=(px*.5f+u*v.x-tile*.5f).toInt()
+            val y=(px*.5f-u*(v.z-(v.y-1f)*sin(tilt))-tile*.5f).toInt()
             glViewport(x,y,tile,tile)
+            set("width",tile.toFloat())
+            set("span",4.6f)
             glUniform2f(loc("tile"),x.toFloat(),y.toFloat())
-            val tilt=.37f*v.zoom
-            val scale=(1f-.227f*v.zoom)*(1f-.03f*scene.press)
-            val travel=if(n==1) .86f else .44f
             glUniformMatrix3fv(loc("rot"),1,false,v.pose.columns(),0)
-            glUniform2f(loc("offset"),v.x*travel,(v.z-(v.y-1f)*sin(tilt)*scale)*travel)
+            glUniform2f(loc("offset"),0f,0f)
             set("height",v.y)
             set("tilt",tilt)
-            set("scale",scale)
-            val six=v.pose.r[4]<-.9999f
+            set("scale",1f-.03f*scene.press)
+            val six=v.value.toInt()==6
             set("amber",if(six)scene.amber else 0f)
             set("halo",if(six)scene.halo else 0f)
             glDrawArrays(GL_TRIANGLES,0,3)

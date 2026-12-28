@@ -46,7 +46,7 @@ internal class ShareBar(context:Context):View(context) {
     }
 }
 
-internal fun Table.showBreakdown(p:Palette,result:Breakdown):Dialog {
+internal fun Table.showBreakdown(p:Palette,result:Breakdown,page:Long,values:List<java.math.BigInteger>):Dialog {
     val dp=resources.displayMetrics.density
     fun d(n:Int)=(n*dp+.5f).toInt()
     val dialog=Dialog(context,if(p.light>.5f)android.R.style.Theme_Material_Light_Dialog_NoActionBar else android.R.style.Theme_Material_Dialog_NoActionBar)
@@ -61,25 +61,38 @@ internal fun Table.showBreakdown(p:Palette,result:Breakdown):Dialog {
         textSize=size
         if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     }
-    val title=label("눈별 횟수",22f,p.fg,true)
+    val title=label(if(result.sides==SIX)"눈별 횟수" else "결과 상세",22f,p.fg,true)
     if(android.os.Build.VERSION.SDK_INT>=28)title.isAccessibilityHeading=true
     card.addView(title)
     card.addView(label("주사위 "+fmt(result.count)+"개  ·  합계 "+result.formatted,14f,p.secondary),
         LinearLayout.LayoutParams(-1,-2).apply{topMargin=d(5);bottomMargin=d(12)})
-    result.hits.forEachIndexed { i,n ->
-        val tint=if(i==5)p.gold else p.accent
+    if(result.sides!=SIX){
+        card.addView(label(result.sides.printed()+"면 · 최대 눈 "+fmt(result.maximums)+"회",14f,p.secondary))
+        card.addView(label("현재 페이지",15f,p.accent,true),LinearLayout.LayoutParams(-1,-2).apply{topMargin=d(15)})
+        values.forEachIndexed{i,value->
+            card.addView(label(fmt(page*9+i+1)+"번    "+value.printed(),15f,p.fg).apply{
+                setTextIsSelectable(true)
+                setPadding(0,d(5),0,d(5))
+            })
+        }
+        if(result.count>1)card.addView(label(if(result.grouped)"전체 구간별 횟수" else "전체 눈별 횟수",15f,p.accent,true),
+            LinearLayout.LayoutParams(-1,-2).apply{topMargin=d(14)})
+    }
+    if(result.count>1)result.hits.forEachIndexed { i,n ->
+        val tint=if(i==result.hits.lastIndex)p.gold else p.accent
         val row=LinearLayout(context).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
             minimumHeight=d(51)
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription="눈 "+(i+1)+", "+fmt(n)+"회"
+            contentDescription="눈 "+result.range(i)+", "+fmt(n)+"회"
         }
-        row.addView(FaceBadge(context).apply {face=i+1;color=tint},d(29),d(29))
+        if(result.sides==SIX)row.addView(FaceBadge(context).apply {face=i+1;color=tint},d(29),d(29))
         val strip=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
+        if(result.sides!=SIX)strip.addView(label(result.range(i),14f,p.secondary))
         val ratio=n.toDouble()/result.count
         val line=LinearLayout(context)
         line.gravity=Gravity.CENTER_VERTICAL
@@ -93,7 +106,7 @@ internal fun Table.showBreakdown(p:Palette,result:Breakdown):Dialog {
             track=blend(p.bg,p.secondary,.21f)
         },LinearLayout.LayoutParams(-1,d(5)).apply{topMargin=d(5)})
         row.addView(strip,LinearLayout.LayoutParams(0,-2,1f).apply{
-            leftMargin=d(15);topMargin=d(7);bottomMargin=d(7)
+            leftMargin=if(result.sides==SIX)d(15) else 0;topMargin=d(7);bottomMargin=d(7)
         })
         card.addView(row)
     }
@@ -122,7 +135,8 @@ internal class ResultLink(context:Context):Control(context) {
     private val type=Paint(Paint.ANTI_ALIAS_FLAG).apply{
         typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     }
-    private val label="눈별 횟수"
+    var label="눈별 횟수"
+    var cube=true
     override fun onDraw(c:Canvas){
         val y=height/2f
         val unit=dp*resources.configuration.fontScale.coerceIn(.92f,1.22f)
@@ -143,7 +157,12 @@ internal class ResultLink(context:Context):Control(context) {
         brush.strokeWidth=1.5f*u
         c.drawRoundRect(x,y-8*u,x+16*u,y+8*u,4*u,4*u,brush)
         brush.style=Paint.Style.FILL
-        for(i in 0..1)for(j in -1..1)c.drawCircle(x+(5+i*6)*u,y+j*4.5f*u,1.32f*u,brush)
+        if(cube)for(i in 0..1)for(j in -1..1)c.drawCircle(x+(5+i*6)*u,y+j*4.5f*u,1.32f*u,brush)
+        if(!cube){
+            c.drawCircle(x+8*u,y,2*u,brush)
+            c.drawCircle(x+4*u,y+4*u,1.45f*u,brush)
+            c.drawCircle(x+12*u,y-4*u,1.45f*u,brush)
+        }
         val baseline=y-(type.ascent()+type.descent())/2
         type.color=ink.fg
         c.drawText(sixes,x+23*u,baseline,type)
