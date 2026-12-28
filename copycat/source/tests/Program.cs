@@ -43,13 +43,13 @@ partial class Tests {
         string Dir(string name)=>Directory.CreateDirectory(Path.Combine(root,name)).FullName;
         List<string> others=[];
         try{
-            TestJunctions(root);TestDeletion(root);if(args.Contains("probe")){Probe.Run(root);return;} string src=Dir("자료"),dst=Dir("목적지");
+            TestJunctions(root);TestDeletion(root);TestUndo(root,args.FirstOrDefault(x=>x.EndsWith(@":\")));if(args.Contains("probe")){Probe.Run(root);return;} string src=Dir("자료"),dst=Dir("목적지");
             string file=src+@"\테스트.txt",dest=dst+@"\테스트.txt";
             File.WriteAllText(file,"원본");
             File.WriteAllText(dest,"대상");
             Run(new([file],dst,false));Assert(File.ReadAllText(dst+@"\테스트 (2).txt")=="원본","keep");
             Run(new([file],dst,true,"skip"),"일부 건너뜀");Assert(File.ReadAllText(dest)=="대상"&&File.Exists(file),"skip move");
-            Run(new([file],dst,false,"replace",true));Assert(File.ReadAllText(dest)=="원본","replace + verify");
+            var replace=new Transfer(new([file],dst,false,"replace",true));replace.Run();Assert(File.ReadAllText(dest)=="원본","replace + verify");replace.Journal!.Run();
             Run(new([src],src,false),"오류");Run(new([file],src,true),"오류");Assert(File.Exists(file),"self + nested");
             File.WriteAllBytes(src+"/zero",[]);Dir(@"자료\빈 폴더");
             Run(new([src],dst,false,"keep",true));Compare(src,dst+@"\자료");Assert(Directory.Exists(dst+@"\자료\빈 폴더"),"empty dir");

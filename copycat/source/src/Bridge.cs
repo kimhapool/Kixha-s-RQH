@@ -13,11 +13,15 @@ sealed partial class MainWindow {
             string S(string key)=>o.GetProperty(key).GetString()!;
             string P()=>Full(S("path"));
             object? value=null;
-            switch(S("cmd")){
+            string command=S("cmd");
+            if(undoing&&command is "start" or "folder" or "rename" or "prepareRemoval" or "remove" or "dragFiles" or "clear")
+                throw new IOException("실행 취소가 끝나면 다시 시도하세요.");
+            switch(command){
+                case "undo":case "skipUndo":value=await UndoLast(S("ticket"),command=="skipUndo");break;
                 case "init":
                     ready=true;timer.Start();
                     value=new{prefs,startPath,cutPaths,places=Places(),home,drives=await Task.Run(Drives),version=VersionText,cpu=Environment.ProcessorCount,ram=Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/1073741824d,1)};
-                    Status();StartUpdates();
+                    Status();UndoState();StartUpdates();
 #if QA
                     if(startPath==null)_=Screens();
 #endif
@@ -69,7 +73,7 @@ sealed partial class MainWindow {
                     value=new{count=list.Length,items=list.Skip(offset).Take(50).ToArray()};
                     break;
                 }
-                case "clear":history.Clear();Save("history.json",history);Status();break;
+                case "clear":undos.Clear();UndoState();history.Clear();Save("history.json",history);Status();break;
                 case "update":_=CheckUpdate(true);break;
                 case "min":WindowState=FormWindowState.Minimized;break;
                 case "max":MaximizedBounds=Screen.FromControl(this).WorkingArea;WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;break;
@@ -81,4 +85,3 @@ sealed partial class MainWindow {
         }catch(Exception err){Send(new{id,error=Describe(err)});}
     }
 }
-

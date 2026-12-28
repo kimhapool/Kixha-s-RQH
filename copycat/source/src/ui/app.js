@@ -98,7 +98,7 @@ function leaving(){
 const live=j=>['대기 중','분석 중','복사 중','이동 중'].includes(j.state);
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.id){let r=requests.get(d.id);requests.delete(d.id);if(r)d.error?r.reject(Error(d.error)):r.resolve(d.value);return}
- removalEvent(d);workspaceEvent(d);
+ removalEvent(d);workspaceEvent(d);undoEvent(d);
  if(d.type==='leaving'){leaving();return}
  if(d.type==='queue'){jobs=d.jobs;$('badge').textContent=jobs.filter(live).length||'';if(mode==='jobs')renderJobs();if(pref)updateSpeed()}
  if(d.type==='finish'){if(!dlg.open)toast(d.job.name+' · '+d.job.state+(d.job.skipped?' ('+d.job.skipped+'개)':''));if(!loading)refresh();updateDrives()}
@@ -114,7 +114,7 @@ async function navigate(path,action='go'){
  if(!cur&&action!=='restore')action='restore';
  const id=++rev;loading=action!=='refresh';files.setAttribute("aria-busy","true");
  try{
-  const next=await rpc('list',{path,folders:false});if(id!==rev||(action==='refresh'&&gesture))return;
+  const next=await rpc('list',{path,folders:false});if(id!==rev||((action==='refresh'||action==='undo')&&gesture))return;
   const changed=cur?.path!==next.path;
   if(changed&&action!=="restore"){
    lastClick=0;lastIndex=-1;
@@ -133,7 +133,13 @@ async function navigate(path,action='go'){
    files.scrollTop=activeTab.top;cursor=entries.findIndex(f=>f.path===activeTab.cursorPath);anchor=entries.findIndex(f=>f.path===activeTab.anchorPath);
    paint();
   }
- }catch(e){if(id===rev){toast(e.message);if(!cur&&path!==info.home){activeTab.term='';$('search').value='';return navigate(info.home)}}}
+ }catch(e){if(id===rev){
+  if(action==='undo'){
+   const parent=path.replace(/\\[^\\]+\\?$/,'').replace(/^([a-z]:)$/i,'$1\\');
+   if(parent&&parent!==path)return navigate(parent,'undo');
+   if(path!==info.home)return navigate(info.home,'restore');
+  }
+  toast(e.message);if(!cur&&path!==info.home){activeTab.term='';$('search').value='';return navigate(info.home)}}}
  finally{if(id===rev){loading=false;files.removeAttribute('aria-busy')}}
 }
 function refresh(){if(cur)return navigate(cur.path,'refresh')}
@@ -227,7 +233,7 @@ files.onscroll=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(paint);h
 new ResizeObserver(()=>{if(pref)paint()}).observe(files);
 function hideMenu(){menu.style.display='none'}
 function popup(x,y,items){
- menu.innerHTML=items.map(([k,name])=>btn(k,name)).join('');menu.style.display='block';menu.scrollTop=0;
+ menu.innerHTML=items.map(([k,name])=>k==='Undo2'?btn(k,name).replace('</button>','<kbd>Ctrl+Z</kbd></button>'):btn(k,name)).join('');menu.style.display='block';menu.scrollTop=0;
  menu.style.left=Math.min(x,innerWidth-menu.offsetWidth-10)+'px';menu.style.top=Math.min(y,innerHeight-menu.offsetHeight-10)+'px';
  [...menu.children].forEach((b,i)=>b.onclick=()=>{hideMenu();items[i][2]()});
 }
@@ -318,14 +324,14 @@ async function showOmissions(panel,key,offset=0){
  rows.scrollTop=0;
 }
 function activity(){
- show('jobs','전송 내역','ArrowRightLeft','<div class="inner scroll" id="jobs" style="max-height:min(59vh,500px);min-height:205px"></div><div class="foot">'+btn('Trash2','기록 지우기','','','clear')+'<div class="grow"></div>'+btn('','닫기','','secondary','finish')+'</div>');
+ show('jobs','전송 내역','ArrowRightLeft','<div class="inner scroll" id="jobs" style="max-height:min(59vh,500px);min-height:205px"></div><div class="foot">'+btn('Trash2','기록 지우기','전송 내역과 실행 취소 기록 지우기','','clear')+btn('Undo2','실행 취소','Ctrl+Z','','undoLast')+'<div class="grow"></div>'+btn('','닫기','','secondary','finish')+'</div>');
  $('clear').onclick=()=>rpc('clear');$('finish').onclick=()=>dlg.close();renderJobs();
 }
 function renderJobs(){
  const host=$('jobs');if(!host||host.matches(':active'))return;
  const oldPanels=new Map([...host.querySelectorAll('.omissions[open]')].map(el=>[el.dataset.key,el]));
  const saved=host.scrollTop,opened=[...host.querySelectorAll('details[open]')].map(x=>x.dataset.key);
- $('clear').disabled=!jobs.some(j=>!live(j));
+ renderUndo();$('clear').disabled=undoState.busy||(!undoState.ticket&&!jobs.some(j=>!live(j)));
  host.innerHTML=jobs.map(j=>{
   const active=live(j),pct=j.state==='완료'?100:Math.min(100,j.total?100*j.bytes/j.total:j.files?100*j.done/j.files:0),err=j.state==='오류';
   const speed=j.rate?fmt(j.rate)+'/s':'',rem=j.rate&&j.total>j.bytes&&active?'약 '+clock((j.total-j.bytes)/j.rate)+' 남음':'';
@@ -362,7 +368,7 @@ function settings(tab='transfer'){
  const version='Copycat '+esc(info.version);
  const pages={
   transfer:line('Zap','성능 모드',select('mode',modes),info.cpu+'개 논리 프로세서 · 메모리 '+info.ram+' GB')+line('Gauge','속도 제한',select('limit',{0:'제한 없음',5:'5 MB/s',10:'10 MB/s',25:'25 MB/s',50:'50 MB/s',100:'100 MB/s',250:'250 MB/s',500:'500 MB/s'}))+line('Files','같은 이름의 항목',select('conflict',conflicts))+line('ShieldCheck','복사 후 SHA-256 검증',toggle('verify'),'다른 드라이브로 이동할 때는 항상 검증합니다.'),
-  general:line('Sun','모양',select('theme',{light:'라이트',dark:'다크',system:'Windows 설정'}))+line('Image','사진 미리보기',toggle('thumbs'))+line('Eye','숨김 항목 표시',toggle('hidden'))+line('Sparkles','유리 효과',toggle('effects'))+line('History','최근 대상 폴더',btn('Trash2','비우기','','secondary','forget'))+line('Keyboard','단축키','<small>Ctrl+C 복사　Ctrl+X 잘라내기　Ctrl+V 붙여넣기<br>Ctrl+T 새 탭　Ctrl+N 새 창　F2 이름 변경<br>Delete 휴지통　Shift+Delete 영구 삭제</small>'),
+  general:line('Sun','모양',select('theme',{light:'라이트',dark:'다크',system:'Windows 설정'}))+line('Image','사진 미리보기',toggle('thumbs'))+line('Eye','숨김 항목 표시',toggle('hidden'))+line('Sparkles','유리 효과',toggle('effects'))+line('History','최근 대상 폴더',btn('Trash2','비우기','','secondary','forget'))+line('Keyboard','단축키','<small>Ctrl+C 복사　Ctrl+X 잘라내기　Ctrl+V 붙여넣기<br>Ctrl+T 새 탭　Ctrl+N 새 창　F2 이름 변경<br>Delete 휴지통　Shift+Delete 영구 삭제<br>Ctrl+Z 실행 취소</small>'),
   updates:line('RefreshCw','자동 업데이트',toggle('auto'),'시작 시와 4시간마다 확인하고 전송이 끝나면 설치합니다.')+line('MonitorDown',version,btn('Download','확인 및 설치','','secondary','check'),updateMsg||'Windows x64 · MSI'),
   credits:`<div class="credits"><img src="${$('logo').src}"><h2>Copycat</h2><small>Version ${esc(info.version)}</small><div>Powered By Kixha's R.Q.H</div><small>Lucide Icons　·　Microsoft Edge WebView2　·　.NET</small></div>`
  };
@@ -392,7 +398,7 @@ async function init(){
  $('selection').onclick=selectAll;$('selection').style.cursor='pointer';
  $('search').oninput=()=>filter();
  window.addEventListener('keydown',e=>{
-  if(dlg.open||e.isComposing)return;
+  if(undoKey(e)||dlg.open||e.isComposing)return;
   const k=e.key.toLowerCase(),hot=e.ctrlKey;
   if(menu.style.display==='block'){
    const buttons=[...menu.children],i=buttons.indexOf(document.activeElement);

@@ -11,6 +11,8 @@ Install the .NET 10 SDK and PowerShell 7. Windows must include .NET Framework 4.
 
 ## Updates
 
+Recycle and undo tests use unique temporary files on a local fixed drive with the Windows Recycle Bin enabled. They restore those files before test cleanup.
+
 Version numbers are three-part MSI versions. Keep the UpgradeCode and component identifiers stable. The build compiles InstallerAgent.cs with the Windows Framework compiler and embeds it as a resource. The installer helper waits for the app, rechecks SHA-256 and runs Windows Installer. Production uses a signed JSON feed at copycat/update.json and downloads only Copycat.msi from the matching copycat-vVERSION release in this repository.
 
-`./build.ps1 -Version 1.1.2 -Sign` requires the maintainer's Windows CNG key matching src/ui/update.pem. No private key is included. The signed feed covers the product, three-part version and uppercase SHA-256 separated by line feeds. Verify the MSI and GitHub asset digest before publishing the corresponding feed. Forks must supply their own signing key, replace the public key and change the GitHub repository in Updates.cs. This signature is separate from Windows Authenticode.
+`./build.ps1 -Version 1.2.1 -Sign` requires the maintainer's Windows CNG key matching src/ui/update.pem. No private key is included. The signed feed covers the product, three-part version and uppercase SHA-256 separated by line feeds. Verify the MSI and GitHub asset digest before publishing the corresponding feed. Forks must supply their own signing key, replace the public key and change the GitHub repository in Updates.cs. This signature is separate from Windows Authenticode.

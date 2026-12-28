@@ -29,6 +29,7 @@ sealed class Transfer(Request request)
     readonly object sync=new();
     readonly string date=DateTime.Now.ToString("yyyy.MM.dd HH:mm");
     public readonly string Id=Guid.NewGuid().ToString("N");
+    public UndoBatch? Journal {get;private set;}
     public readonly Request Input=request;
     volatile string state="대기 중", current="",route="";
     volatile int workers=1;
@@ -74,14 +75,24 @@ sealed class Transfer(Request request)
     public void Run(){
         lock(sync){ if(Finished)return;state="분석 중";if(gate.IsSet)timer.Start(); }
         try {
+            Journal=new UndoBatch(Input.Move?"이동":"복사",Snapshot().Name,Id);
             Prepare(); Checkpoint(); state=Input.Move?"이동 중":"복사 중";
-            foreach(var f in folders){Checkpoint();Directory.CreateDirectory(f.Dest);}
+            foreach(var f in folders){
+                Checkpoint();
+                if(f.Fresh){
+                    if(!CreateDirectoryW(Native(f.Dest),0))throw new Win32Exception(Marshal.GetLastWin32Error());
+                    Journal.MadeFolder(f.Dest);
+                }else Check(f.Dest);
+            }
             Execute();
             for(int i=folders.Count-1;i>=0;i--){
                 Checkpoint(); var f=folders[i];
                 try{
                     if(f.Fresh)Directory.SetLastWriteTimeUtc(f.Dest,f.Date);
-                    if(Input.Move&&!Directory.EnumerateFileSystemEntries(f.Source).Any())Directory.Delete(f.Source,false);
+                    if(Input.Move&&!Directory.EnumerateFileSystemEntries(f.Source).Any()){
+                        Directory.Delete(f.Source,false);
+                        Journal.RemovedFolder(f.Source);
+                    }
                 }catch(Exception e){Error(f.Source,e);}
             }
         }
@@ -221,7 +232,8 @@ sealed class Transfer(Request request)
                     Checkpoint();current=Path.GetFileName(e.Src);
                     if(e.Rename){
                         if(Directory.Exists(e.Src))Directory.Move(e.Src,e.Dst);
-                        else File.Move(e.Src,e.Dst,e.Replace);
+                        else Publish(e.Src,e);
+                        Journal!.Transferred(e.Src,e.Dst,true);
                     }
                     else Copy(e);
                     Interlocked.Increment(ref done);
@@ -276,11 +288,63 @@ sealed class Transfer(Request request)
         if(h.IsInvalid)throw new Win32Exception(Marshal.GetLastWin32Error());
         return new FileStream(h,FileAccess.Read,65536);
     }
-    void Copy(Entry e){
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool CreateDirectoryW(string path,nint security);
+    void Publish(string from,Entry e){
+        if(!e.Replace||!File.Exists(e.Dst)){File.Move(from,e.Dst,false);return;}
+        Check(e.Dst);
+        using var bin=new RecycleBin(Path.GetDirectoryName(e.Dst)!);
+        byte[] key;
+        try{key=bin.Send(e.Dst);}
+        catch(Exception ex){throw new IOException("이전 파일을 휴지통에 보관할 수 없어 덮어쓰지 않았습니다.",ex);}
+        try{File.Move(from,e.Dst,false);}
+        catch{
+            try{RecycleBin.Restore(e.Dst,key);}
+            catch{
+                Journal?.Recycled(e.Dst,key);
+                throw new IOException("이전 파일은 휴지통에 보관했습니다. 실행 취소로 복원하세요.");
+            }
+            throw;
+        }
+        Journal?.Recycled(e.Dst,key);
+    }
+    internal static void MoveBack(string from,string original,Deletion.Fingerprint expected){
+        if(Names.Equals(Path.GetPathRoot(from),Path.GetPathRoot(original))&&!from.StartsWith(@"\\")){
+            File.Move(from,original,false);
+            return;
+        }
+        var t=new Transfer(new Request([from],Path.GetDirectoryName(original)!,true));
+        if(Device.Read(from).Format is "FAT" or "FAT32" or "exFAT")t.noStreams.Add(Path.GetPathRoot(from)!);
+        t.Copy(new Entry(from,original,expected.Size,false,false),expected);
+    }
+    internal static void RemoveUnchangedCopy(string source,string path,Deletion.Fingerprint expected){
+        Check(source);
+        using var original=OpenGuard(source,false);
+        bool streams;
+        using(var file=OpenGuard(path,true)){
+            if(Deletion.Inspect(path)!=expected||original.Length!=file.Length||
+                !SHA256.HashData(original).SequenceEqual(SHA256.HashData(file)))
+                throw new IOException("원본과 내용이 달라 복사본을 보존했습니다.");
+            streams=File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly)||HasStreams(path);
+            if(!streams){
+                byte remove=1;
+                if(!SetFileInformationByHandle(file.SafeFileHandle,4,ref remove,1))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+        if(streams){
+            // Keep read-only copies and alternate data streams recoverable.
+            using var bin=new RecycleBin(Path.GetDirectoryName(path)!);
+            if(Deletion.Inspect(path)!=expected)throw new IOException("변경된 복사본을 보존했습니다.");
+            bin.Send(path);
+        }
+    }
+    void Copy(Entry e,Deletion.Fingerprint? expected=null){
         bool check=Input.Move||Input.Verify;
         // 새 소형 파일은 Windows의 덮어쓰기 금지 복사를 한 번만 호출한다.
         if(!check&&!e.Replace&&Input.Limit==0&&e.Size<=524288){
             File.Copy(e.Src,e.Dst,false);
+            Journal?.Transferred(e.Src,e.Dst,false);
             Interlocked.Add(ref bytes,e.Size);
             return;
         }
@@ -303,6 +367,7 @@ sealed class Transfer(Request request)
         bool owned=false;
         try{
             using(var guard=check?OpenGuard(e.Src,Input.Move):null){
+                if(expected!=null&&Deletion.Inspect(e.Src)!=expected)throw new IOException("이동한 파일이 변경되었습니다.");
                 bool streams=(Input.Move||lanes>1)&&!noStreams.Contains(Path.GetPathRoot(e.Src)!)&&HasStreams(e.Src);
                 if(Input.Move&&streams)throw new IOException("추가 데이터 스트림이 있어 원본을 보존합니다. 먼저 복사하세요.");
                 if(lanes>1&&!streams&&File.GetAttributes(e.Src) is FileAttributes.Normal or FileAttributes.Archive){
@@ -350,13 +415,17 @@ sealed class Transfer(Request request)
                     }else{srcHash=Hash(guard!);dstHash=Hash(output);}
                     if(!srcHash.SequenceEqual(dstHash))throw new IOException("SHA-256 불일치");
                 }
-                Checkpoint();File.Move(tmp,e.Dst,e.Replace);owned=false;
+                Checkpoint();Publish(tmp,e);owned=false;
                 if(Input.Move){
                     // 검증한 원본 핸들에만 삭제를 예약한다.
                     byte remove=1;
-                    if(!SetFileInformationByHandle(guard!.SafeFileHandle,4,ref remove,1))
-                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                    if(!SetFileInformationByHandle(guard!.SafeFileHandle,4,ref remove,1)){
+                        int error=Marshal.GetLastWin32Error();
+                        Journal?.Transferred(e.Src,e.Dst,false);
+                        throw new Win32Exception(error);
+                    }
                 }
+                Journal?.Transferred(e.Src,e.Dst,Input.Move);
             }
         }
         finally{
@@ -366,4 +435,3 @@ sealed class Transfer(Request request)
         }
     }
 }
-

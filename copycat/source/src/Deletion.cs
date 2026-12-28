@@ -17,15 +17,16 @@ sealed class Deletion {
     static extern SafeFileHandle CreateFileW(string path,uint access,uint share,nint security,uint disposition,uint flags,nint template);
     [DllImport("kernel32.dll",SetLastError=true)]
     static extern bool GetFileInformationByHandle(SafeFileHandle file,out FileInfoNative info);
-    readonly record struct Fingerprint(uint Volume,uint High,uint Low,long Created,long Written,long Size,bool Folder);
+    internal readonly record struct Fingerprint(uint Volume,uint High,uint Low,long Created,long Written,long Size,bool Folder);
     sealed record Selected(string Path,Fingerprint Id);
     public string Ticket {get;}=Guid.NewGuid().ToString("N");
     public string Parent {get;}
     public bool Permanent {get;}
     readonly Selected[] items;
+    public UndoBatch Journal {get;}
     readonly HashSet<string> selected=new(Names);
     static long Time(System.Runtime.InteropServices.ComTypes.FILETIME time)=>((long)time.dwHighDateTime<<32)|(uint)time.dwLowDateTime;
-    static Fingerprint Inspect(string path){
+    internal static Fingerprint Inspect(string path){
         // Do not follow a link substituted for a selected item while confirming.
         using var file=CreateFileW(Native(path),0x80,7,0,3,0x02200000,0);
         if(file.IsInvalid||!GetFileInformationByHandle(file,out var info))
@@ -66,6 +67,7 @@ sealed class Deletion {
             catch(IOException e){throw new IOException(Path.GetFileName(path)+" · "+e.Message,e);}
         }
         items=list.ToArray();
+        Journal=new(permanent?"영구 삭제":"삭제",Path.GetFileName(items[0].Path)+(items.Length>1?$" 외 {items.Length-1}개":""));
     }
     // Test the top-level child only. An ancestor of this folder is also busy.
     public bool Intersects(string path){
@@ -120,10 +122,11 @@ sealed class Deletion {
                     if(Inspect(item.Path)!=item.Id)
                         throw new IOException("확인 중 항목이 변경되었습니다. 다시 선택하세요.");
                     if(!Permanent){
-                        bin!.Send(item.Path);
+                        Journal.Recycled(item.Path,bin!.Send(item.Path));
                     }else if(item.Id.Folder){
                         DeleteFolder(item.Path);
                     }else File.Delete(item.Path);
+                    if(Permanent)Journal.Block("Shift+Delete로 영구 삭제한 항목은 복원할 수 없습니다.");
                     removed.Add(item.Path);
                 }catch(Exception e) when(e is IOException or UnauthorizedAccessException or COMException){
                     string reason=e is COMException?("휴지통 이동 실패 (0x"+e.HResult.ToString("X8")+")"):Describe(e);

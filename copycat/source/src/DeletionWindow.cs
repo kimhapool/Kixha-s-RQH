@@ -11,7 +11,7 @@ sealed partial class MainWindow {
         if(deleting?.Intersects(path)==true)throw new IOException("삭제 중인 항목입니다.");
     }
     static void CheckBusy(Deletion plan){
-        if(deleting!=null||applying||windows.Any(w=>w.confirmingExit))
+        if(undoing||deleting!=null||applying||windows.Any(w=>w.confirmingExit))
             throw new IOException("다른 작업이 끝난 후 다시 시도하세요.");
         foreach(var t in queue){
             var r=t.Input;
@@ -54,6 +54,7 @@ sealed partial class MainWindow {
             worker.SetApartmentState(ApartmentState.STA);
             worker.Start();
             var result=await finished.Task;
+            Remember(plan.Journal);
             if(result.Removed.Length>0){
                 if(cutPaths.Length!=0){
                     var removed=new HashSet<string>(result.Removed,Names);

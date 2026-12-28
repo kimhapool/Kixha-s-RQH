@@ -41,6 +41,9 @@ sealed partial class MainWindow {
     void HandleClose(object? sender,FormClosingEventArgs e){
         if(exitAllowed)return;
         bool userClose=e.CloseReason==CloseReason.UserClosing;
+        if(undoing&&userClose){
+            e.Cancel=true;Send(new{type="error",error="실행 취소가 끝나면 창을 닫을 수 있습니다."});return;
+        }
         if(stopDeleting!=null&&userClose){
             e.Cancel=true;Send(new{type="error",error="삭제가 끝나면 창을 닫을 수 있습니다."});return;
         }

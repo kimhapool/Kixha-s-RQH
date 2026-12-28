@@ -142,7 +142,7 @@ async function submitTransfer(p){
 function fileMenu(e){
  e.preventDefault();if(!cur)return;
  const el=e.target.closest('.file');
- if(!el)return popup(e.clientX,e.clientY,[['Clipboard','붙여넣기',()=>pasteFiles()],['FolderPlus','새 폴더',()=>edit()],['AppWindow','새 창',()=>openWindows([cur.path])],['RefreshCw','새로 고침',refresh],['CheckSquare','전체 선택',selectAll]]);
+ if(!el)return popup(e.clientX,e.clientY,[...(undoState.ticket?[['Undo2',undoState.action+' 실행 취소',undoLast]]:[]),['Clipboard','붙여넣기',()=>pasteFiles()],['FolderPlus','새 폴더',()=>edit()],['AppWindow','새 창',()=>openWindows([cur.path])],['RefreshCw','새로 고침',refresh],['CheckSquare','전체 선택',selectAll]]);
  const i=+el.dataset.n,f=entries[i];if(!sel.has(f.path))choose(i);
  const paths=folderPaths();
  const items=[['FolderOpen','열기',()=>openFile(f)]];

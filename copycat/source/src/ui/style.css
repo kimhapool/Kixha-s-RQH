@@ -313,7 +313,7 @@ body.leaving{pointer-events:none;overflow:hidden}
 #remove:disabled{opacity:.38}
 #remove:not(:disabled):hover,.removeAction,#menu .removeAction,.permanent .titlebar>svg,#removeFailure,.removeEntry small{color:#ff96a5}
 .light #remove:not(:disabled):hover,.light #menu .removeAction,.light .permanent .titlebar>svg,.light #removeFailure,.light .removeEntry small{color:#b01b36}
-.removeAction kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--mute)}
+#menu kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--mute)}
 .removalDialog{width:min(466px,92vw)}
 .removalDialog .titlebar{padding-bottom:8px}
 .removalDialog .inner{padding-top:0;padding-bottom:17px}
