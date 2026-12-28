@@ -3,6 +3,7 @@ let studio;
 function resetStudio() {
   studio = {
     assets: new Map(),
+    masks: new Map(),
     split: 0,
     factor: 2,
     action: 0,

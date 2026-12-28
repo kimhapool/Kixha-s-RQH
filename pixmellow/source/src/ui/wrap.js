@@ -1,6 +1,8 @@
 "use strict";
 const patternDefaults = () => ({
-  shape: 0,
+  shape: 3,
+  mask: null,
+  points: [],
   projection: 2,
   repeat: 2,
   solid: true,
@@ -57,10 +59,20 @@ function patternPanel() {
           : ""),
     ) +
     section(
-      "영역",
-      seg(["타원", "사각형", "자유 선택"], "shape", op.shape) +
-        seg(["영역 조절", "무늬 이동"], "drag", studio.action),
-      btn("guide", studio.guide ? "윤곽 숨기기" : "윤곽 보기", "", "flat"),
+      op.shape === 3 && !op.mask ? "입힐 물체 클릭" : "영역",
+      seg(["타원", "사각형", "자유", "AI 선택"], "shape", op.shape) +
+        (op.shape === 3
+          ? op.mask
+            ? seg(
+                ["새 선택", "추가", "제외", "무늬 이동"],
+                "pick",
+                [0, 3, 1, 2][studio.action],
+              )
+            : ""
+          : seg(["영역 조절", "무늬 이동"], "drag", studio.action)),
+      op.shape === 3 && !op.mask
+        ? ""
+        : btn("guide", studio.guide ? "윤곽 숨기기" : "윤곽 보기", "", "flat"),
     ) +
     section(
       "표면",
@@ -141,6 +153,7 @@ async function loadPattern(file) {
       ).toDataURL(),
     });
     const old = pattern();
+    if (!old) studio.action = 0;
     studio.guide = true;
     mutate(() => {
       if (old) old.asset = id;
@@ -158,7 +171,7 @@ function updatePattern(fn) {
 }
 function patternAction(n) {
   studio.action = n;
-  studio.guide = true;
+  studio.guide = pattern()?.shape !== 3 || n === 2 || n === 3;
   buildTools();
   drawOverlay();
 }
@@ -180,19 +193,29 @@ Object.assign(cmds, {
     studio.guide = false;
     switchTab(0);
   },
+  pick0: () => patternAction(0),
+  pick1: () => patternAction(2),
+  pick2: () => patternAction(3),
+  pick3: () => patternAction(1),
   drag0: () => patternAction(0),
   drag1: () => patternAction(1),
 });
-for (let i = 0; i < 3; i++) {
+for (let i = 0; i < 4; i++) {
   cmds["shape" + i] = () => {
     studio.guide = true;
     studio.action = 0;
     updatePattern((op) => {
       if (op.shape === i) return;
+      if (op.shape === 3 || i === 3) {
+        op.mask = null;
+        op.points = [];
+        op.rect = patternDefaults().rect;
+      }
       op.shape = i;
       op.outline = [];
     });
   };
+  if (i === 3) break;
   cmds["projection" + i] = () => updatePattern((op) => (op.projection = i));
   cmds["repeat" + i] = () =>
     updatePattern((op) => {
@@ -207,6 +230,11 @@ for (let i = 0; i < 3; i++) {
 function patternPath(op, w, h) {
   const [x, y, a, b] = op.rect,
     p = new Path2D();
+  if (op.shape === 3) {
+    if (op.mask)
+      p.addPath(studio.masks.get(op.mask), new DOMMatrix().scale(w, h));
+    return p;
+  }
   if (op.shape === 2 && op.outline.length > 2) {
     for (const [u, v] of op.outline) p.lineTo((x + u * a) * w, (y + v * b) * h);
     p.closePath();
@@ -225,7 +253,31 @@ function patternPath(op, w, h) {
 }
 function patternOverlay(g, px) {
   const op = pattern();
-  if (!op || !studio.guide) return;
+  if (!op) return;
+  if (
+    op.shape === 3 &&
+    cursor &&
+    document.activeElement === surface &&
+    surface.matches(":focus-visible")
+  ) {
+    g.save();
+    g.beginPath();
+    g.arc(
+      cursor[0] * g.canvas.width,
+      cursor[1] * g.canvas.height,
+      6 * px,
+      0,
+      2 * Math.PI,
+    );
+    g.strokeStyle = "#0009";
+    g.lineWidth = 3 * px;
+    g.stroke();
+    g.strokeStyle = "#fff";
+    g.lineWidth = px;
+    g.stroke();
+    g.restore();
+  }
+  if (!studio.guide || (op.shape === 3 && !op.mask)) return;
   const { width: w, height: h } = g.canvas;
   let [x, y, a, b] = op.rect;
   g.save();
@@ -242,7 +294,7 @@ function patternOverlay(g, px) {
   g.strokeStyle = "#fff";
   g.stroke(p);
   g.setLineDash([]);
-  if (!gesture?.lasso && !studio.action) {
+  if (op.shape !== 3 && !gesture?.lasso && !studio.action) {
     for (const u of [x, x + a])
       for (const v of [y, y + b]) {
         g.beginPath();
@@ -258,7 +310,9 @@ function patternOverlay(g, px) {
 function beginPattern(x, y) {
   const op = pattern();
   if (!op) return;
-  if (!studio.guide) {
+  if (op.shape === 3 && (studio.action !== 1 || !op.mask))
+    return selectObject(op, x, y);
+  if (!studio.guide && op.shape !== 3) {
     studio.guide = true;
     buildTools();
   }
@@ -349,7 +403,7 @@ function endPattern(a) {
 // Work in narrow strips so a small decal never allocates a second full photo.
 function paintPattern(g, op, stage, under) {
   const asset = studio.assets.get(op.asset);
-  if (!asset || !op.opacity) return;
+  if (!asset || !op.opacity || (op.shape === 3 && !op.mask)) return;
   const img = asset.img,
     m = stage.map,
     inv = m.inverse();
@@ -378,9 +432,13 @@ function paintPattern(g, op, stage, under) {
     sn = Math.sin(rad);
   const boxW = Math.abs(w * cs) + Math.abs(h * sn),
     boxH = Math.abs(h * cs) + Math.abs(w * sn);
+  // Fit transparent artwork on its matte without cropping off its top or bottom.
+  const matte = cover && op.shape === 3 && asset.alpha && op.solid;
   const ratio = img.width / img.height,
     tw =
-      ((cover ? Math.max(boxW, boxH * ratio) : Math.min(w, h * ratio)) *
+      ((cover && !matte
+        ? Math.max(boxW, boxH * ratio)
+        : Math.min(w, h * ratio)) *
         op.size) /
       100,
     th = tw / ratio;
@@ -393,12 +451,14 @@ function paintPattern(g, op, stage, under) {
   const pixels = ctx(tex).getImageData(0, 0, sw, sh).data;
   const offsetX = op.dx * w * cs + op.dy * h * sn,
     offsetY = op.dy * h * cs - op.dx * w * sn;
-  const panX = cover
-    ? clamp(offsetX, (boxW - tw) / 2, (tw - boxW) / 2)
-    : offsetX;
-  const panY = cover
-    ? clamp(offsetY, (boxH - th) / 2, (th - boxH) / 2)
-    : offsetY;
+  const panX =
+    cover && !matte
+      ? clamp(offsetX, (boxW - tw) / 2, (tw - boxW) / 2)
+      : offsetX;
+  const panY =
+    cover && !matte
+      ? clamp(offsetY, (boxH - th) / 2, (th - boxH) / 2)
+      : offsetY;
   const paper = [1, 3, 5].map((i) => parseInt(op.paper.slice(i, i + 2), 16));
   const solid = op.solid && asset.alpha;
   const strength = op.projection ? op.curve * 0.0099 : 0;
@@ -421,7 +481,10 @@ function paintPattern(g, op, stage, under) {
     out = ctx(stripe);
   g.save();
   g.setTransform(m);
-  g.clip(patternPath(op, stage.w, stage.h));
+  g.clip(
+    patternPath(op, stage.w, stage.h),
+    op.shape === 3 ? "evenodd" : "nonzero",
+  );
   g.resetTransform();
   g.globalAlpha = op.opacity / 100;
   for (let y0 = top; y0 < bottom; y0 += stripe.height) {
@@ -465,6 +528,7 @@ function paintPattern(g, op, stage, under) {
           dy = y1 * 0.5 * h;
         let tx = (dx * cs + dy * sn - panX) / tw + 0.5,
           ty = (dy * cs - dx * sn - panY) / th + 0.5;
+        const outside = matte && (tx < 0 || ty < 0 || tx >= 1 || ty >= 1);
         if (cover) {
           tx = clamp(tx, 0, 0.99999999);
           ty = clamp(ty, 0, 0.99999999);
@@ -474,7 +538,7 @@ function paintPattern(g, op, stage, under) {
         } else if (tx < 0 || ty < 0 || tx >= 1 || ty >= 1) continue;
         const idx = (Math.floor(ty * sh) * sw + Math.floor(tx * sw)) * 4;
         if (!solid && !pixels[idx + 3]) continue;
-        const mix = solid ? pixels[idx + 3] / 255 : 1;
+        const mix = outside ? 0 : solid ? pixels[idx + 3] / 255 : 1;
         const luminance =
           0.2126 * lit[i] + 0.7152 * lit[i + 1] + 0.0722 * lit[i + 2];
         const rim = Math.min(1, nx * nx + (sphere ? ny * ny : 0)) * strength;

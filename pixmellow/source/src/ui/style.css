@@ -968,3 +968,42 @@ dialog .row > span:first-child {
     margin-top: 4px;
   }
 }
+
+#selecting {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px 6px 16px;
+  border-radius: 12px;
+  background: var(--button);
+  box-shadow:
+    0 3px 20px #0002,
+    0 0 0 1px var(--ring);
+  white-space: nowrap;
+  z-index: 6;
+}
+#selecting:before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.still) #selecting:before {
+    animation: selectionSpin 0.78s linear infinite;
+  }
+  @keyframes selectionSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+#tools:has(#patternFile) .seg button {
+  padding-inline: 3px;
+}

@@ -2,7 +2,7 @@
 
 Windows 10 (build 19041 or later) or Windows 11 x64, .NET 10 SDK, PowerShell 7 and WebView2 Runtime. The installer includes .NET and the native image codec. WebView2 Evergreen is a system prerequisite.
 
-Run `./build.ps1 -Version 1.0.3` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
+Run `./build.ps1 -Version 1.0.4` in this directory. The script installs WiX 4.0.6 locally if necessary. The only distributable package is `dist/Pixmellow.msi`. The stage, tools and dist directories are ignored. The helper is compiled with the Windows .NET Framework compiler and embedded in the application.
 
 ## Update publishing
 
@@ -16,7 +16,16 @@ The regular build embeds src/general.onnx and includes the Windows x64 CPU provi
 
 The model predicts 4× RGB residuals. Tiles have 192 px cores and 34 px mirrored context. The 2× option averages 2 × 2 output groups, and alpha is interpolated separately. The in-memory PNG is served once to the local editor. Test with native Windows file input and compare a full inference against tiled output. Verify cancellation, undo and the 40 MP guard. Quality.cjs also checks the surface cover at multiple angles and aspect ratios.
 
+Point-prompt selection uses [EfficientSAM ViT-Ti](https://github.com/yformer/EfficientSAM) under Apache-2.0. The [upstream encoder and decoder](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) are embedded unchanged. See licenses/EfficientSAM.txt. Verify SHA-256 before building.
+
+| File | SHA-256 |
+| --- | --- |
+| src/ti_encoder.onnx | 84ED466FFCC5C1F8D08409BC34A23BB364AB2C15E402CB12D4335A42BE0E0951 |
+| src/ti_decoder.onnx | A62F8FA5EA080447C0689418D69E58F1E83E0B7ADF9C142E2BD9BCC8045C0B11 |
+
 ## QA
+
+- The Edge test uses a synthetic ring to check keyboard input, holes and history separately from inference. In a Windows Debug build select a texture and click a real object. Check isolated parts, holes, correction points, cancellation, transparent artwork and a saved file. Verify that no test photos are staged.
 
 With Node.js, Edge and playwright-core 1.66.1 available, run `node tests/Quality.cjs` for the isolated renderer regression. It loads the bundled UI locally with a mock native bridge. Check the actual PNG, WebP and JPEG files separately in the Windows app. On a 320 × 180 fixture, add text and a thin stroke, compare 3840 × 2160 with 320 × 180, then repeat with an explicit resize and a rotated crop. Verify transparency and the last modified time guard.
 

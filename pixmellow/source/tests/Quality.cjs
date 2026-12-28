@@ -22,6 +22,20 @@ async function run() {
       window.chrome.webview = {
         addEventListener() {},
         postMessage(m) {
+          if (m.op === "selectObject") {
+            const field = new Uint8Array(m.w * m.h);
+            for (let i = 0; i < field.length; i++) {
+              const d = Math.hypot(
+                (i % m.w) / m.w - 0.5,
+                Math.floor(i / m.w) / m.h - 0.5,
+              );
+              if (d > 0.12 && d < 0.35) field[i] = 255;
+            }
+            let s = "";
+            for (let i = 0; i < field.length; i += 8192)
+              s += String.fromCharCode(...field.subarray(i, i + 8192));
+            callbacks.get(m.seq).ok({ field: btoa(s) });
+          }
           if (m.op === "save") {
             const image = new Image();
             image.onload = () => {
@@ -43,6 +57,7 @@ async function run() {
       ctx(img).fillRect(0, 0, 320, 180);
       photo.src = img.toDataURL();
       await photo.decode();
+      plane.hidden = false;
       valid = true;
       cur = { name: "test.png", stamp: "test" };
       fonts = ["Pretendard"];
@@ -73,6 +88,32 @@ async function run() {
     await page.waitForFunction(() => !!pattern());
     assert.equal(await read("pattern().repeat"), 2);
     assert(await read("tools.clientWidth===tools.scrollWidth"));
+    assert.equal(await read("pattern().shape"), 3);
+    await click("done");
+    assert.equal(await read("dlg.open"), false);
+    await page.locator("#gestures").focus();
+    await key("Enter");
+    console.log(
+      "Testing AI selection via keyboard and a mask with an interior hole",
+    );
+    await page.waitForFunction(() => !!pattern().mask, null, { timeout: 1500 });
+    assert(
+      await read(
+        "ctx(preview).isPointInPath(patternPath(pattern(),100,100),70,50,'evenodd')",
+      ),
+    );
+    assert.equal(
+      await read(
+        "ctx(preview).isPointInPath(patternPath(pattern(),100,100),50,50,'evenodd')",
+      ),
+      false,
+    );
+    await click("undo");
+    assert.equal(await read("pattern().mask"), null);
+    await click("redo");
+    assert(
+      await read("pattern().mask && tools.clientWidth===tools.scrollWidth"),
+    );
     await click("shape1");
     const probe = await page.evaluate(() => {
       const op = pattern(),

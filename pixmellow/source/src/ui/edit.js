@@ -164,6 +164,7 @@ function historyMove(back) {
   if (!a.length) return;
   b.push(snapshot());
   state = JSON.parse(a.pop());
+  if (pattern()?.shape === 3 && !pattern().mask) tab = 7;
   gesture = null;
   textTool.text = "";
   initTab();
@@ -486,6 +487,19 @@ function applySize(explicit = false) {
   return true;
 }
 function applyPending() {
+  if (
+    state.ops.some((op) => op.type === "wrap" && op.shape === 3 && !op.mask)
+  ) {
+    if (tab !== 7) {
+      tab = 7;
+      initTab();
+      buildTools();
+      render();
+    }
+    toast("사진에서 입힐 물체를 클릭하세요.");
+    surface.focus();
+    return false;
+  }
   if (tab == 2) applyCrop();
   if (tab == 4) addText();
   if (tab == 6) return applySize();
@@ -678,7 +692,15 @@ function startAt([x, y]) {
 }
 function moveAt([x, y]) {
   cursor = [x, y];
-  if (tab === 7) return movePattern(x, y);
+  if (tab === 7) {
+    if (
+      !gesture &&
+      document.activeElement === surface &&
+      surface.matches(":focus-visible")
+    )
+      drawOverlay();
+    return movePattern(x, y);
+  }
   if (gesture) {
     if (tab == 2) {
       let {

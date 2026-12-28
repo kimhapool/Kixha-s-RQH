@@ -3,7 +3,7 @@
 <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
 <Nullable>enable</Nullable><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings>
 <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode><ApplicationIcon>Pixmellow.ico</ApplicationIcon>
-<Version>1.0.3</Version><Company>Kixha</Company><Product>Pixmellow</Product>
+<Version>1.0.4</Version><Company>Kixha</Company><Product>Pixmellow</Product>
 <RuntimeIdentifier>win-x64</RuntimeIdentifier><SelfContained>true</SelfContained>
 <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
 </PropertyGroup>
@@ -15,6 +15,8 @@
 <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.26.0" />
 <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
 <Compile Include="..\tests\Probe.cs" Condition="'$(Configuration)'=='Debug'" /> <EmbeddedResource Include="ui\*" />
+<EmbeddedResource Include="ti_encoder.onnx" LogicalName="Pixmellow.ti_encoder.onnx" />
+<EmbeddedResource Include="ti_decoder.onnx" LogicalName="Pixmellow.ti_decoder.onnx" />
 <EmbeddedResource Include="general.onnx" LogicalName="Pixmellow.general.onnx" />
 </ItemGroup>
 <Target Name="RemoveUnusedWpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup></Target><Target Name="BuildInstallerAgent" BeforeTargets="PrepareForBuild">

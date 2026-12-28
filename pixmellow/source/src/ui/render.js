@@ -246,8 +246,12 @@ function paint(g, op, map, under, logicalW, logicalH) {
   }
   g.restore();
 }
-function renderImage(limit, extra = null, exporting = false) {
-  const ops = extra ? [...state.ops, extra] : state.ops;
+function renderImage(limit, extra = null, exporting = false, skip = null) {
+  const ops = skip
+    ? state.ops.filter((op) => op !== skip)
+    : extra
+      ? [...state.ops, extra]
+      : state.ops;
   const { stages, width, height } = renderPlan(ops, limit);
   const out = canvas(width, height),
     g = ctx(out);

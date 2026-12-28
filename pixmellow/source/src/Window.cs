@@ -24,7 +24,7 @@ sealed partial class MainWindow
                     StartUpdates(); await Restore(startup); break;
                 case "present": launching = false; break;
                 case "overlay": overlay = a.GetProperty("on").GetBoolean(); if (!overlay) ApplyIfReady(); break;
-                case "edit": editing = a.GetProperty("on").GetBoolean(); if (!editing) { if (waiting.Count > 0) await LoadFiles([waiting.Dequeue()]); ApplyIfReady(); } break;
+                case "edit": editing = a.GetProperty("on").GetBoolean(); if (!editing) { selection?.Dispose(); selection = null; if (waiting.Count > 0) await LoadFiles([waiting.Dequeue()]); ApplyIfReady(); } break;
                 case "close": closing = true; Close(); break;
                 case "min": WindowState = FormWindowState.Minimized; break;
                 case "max": Maximize(); break;
@@ -49,6 +49,7 @@ sealed partial class MainWindow
                 case "trash": result = await Trash(key); break;
                 case "undoTrash": await Recover(key); break;
                 case "ai": result = await Enlarge(key, Get("stamp"), a.GetProperty("factor").GetInt32()); break;
+                case "selectObject": result = await SelectObject(a); break;
                 case "aiCancel": enlargement?.Cancel(); break;
                 case "save": result = await SavePhoto(key, Get("bytes"), Get("stamp"), a.GetProperty("copy").GetBoolean()); break;
                 case "updates": _ = CheckUpdate(true); break;
