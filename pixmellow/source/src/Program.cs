@@ -61,7 +61,15 @@ sealed partial class MainWindow : Form
         startup = file;
         Text = "Pixmellow"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.None; FormBorderStyle = FormBorderStyle.None;
-        BackColor = Color.FromArgb(242, 242, 244); StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(242, 242, 244);
+        try
+        {
+            if (File.ReadAllText(Path.Combine(data, "appearance")) == "1")
+                BackColor = Color.FromArgb(22, 22, 23);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        StartPosition = FormStartPosition.CenterScreen;
         var area = Screen.PrimaryScreen!.WorkingArea; double scale = DeviceDpi / 96d;
         MinimumSize = new((int)(800 * scale), (int)(560 * scale));
         Size = new(Math.Min((int)(1280 * scale), area.Width), Math.Min((int)(800 * scale), area.Height));
@@ -73,8 +81,7 @@ sealed partial class MainWindow : Form
             if (editing && !closing && ready && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Send(new { type = "quit" }); return; }
             closing = true;
         };
-        DpiChanged += (_, e) => { MinimumSize = new(800 * e.DeviceDpiNew / 96, 560 * e.DeviceDpiNew / 96); Cut(); };
-        Resize += (_, _) => Cut();
+        DpiChanged += (_, e) => { MinimumSize = new(800 * e.DeviceDpiNew / 96, 560 * e.DeviceDpiNew / 96); };
     }
     async Task Listen()
     {
@@ -148,5 +155,3 @@ sealed partial class MainWindow : Form
         finally { d.Complete(); }
     }
 }
-
-

@@ -8,9 +8,24 @@
       content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
     />
     <title>Pixmellow</title>
+    <link
+      rel="preload"
+      href="font.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="mark.png" as="image" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="motion.css" />
   </head>
-  <body>
+  <body class="launching">
+    <div id="splash" aria-label="Pixmellow">
+      <div class="signature">
+        <img width="96" height="96" src="mark.png" alt="" draggable="false" />
+        <span>Pixmellow</span>
+      </div>
+    </div>
     <div id="chrome">
       <nav>
         <div id="library"></div>
@@ -39,6 +54,7 @@
     <dialog id="dialog"></dialog>
     <div id="edges"></div>
     <script src="icons.js"></script>
+    <script src="motion.js"></script>
     <script src="app.js"></script>
     <script src="render.js"></script>
     <script src="edit.js"></script>

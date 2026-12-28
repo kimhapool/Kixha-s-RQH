@@ -95,8 +95,10 @@ function theme() {
   const dark =
     settings.theme == "dark" ||
     (settings.theme == "system" && systemDark.matches);
+  if (dark !== html.classList.contains("dark")) Effects.palette();
   html.classList.toggle("dark", dark);
   html.classList.toggle("still", !settings.motion);
+  if (!motion()) Effects.stop();
   call("dark", { value: String(dark) });
   put("settings", settings);
   if (cur) title();
@@ -112,6 +114,8 @@ function toast(text, action = "", label = "") {
     esc(text) +
     "</span>" +
     (action ? btn(action, label, "", "flat blue") : "");
+  if (node.classList.contains("show"))
+    Effects.enter(node.querySelector("span"), 0, 3, 140);
   node.className = "show";
   clearTimeout(toastId);
   toastId = setTimeout(() => (node.className = ""), action ? 8000 : 3200);
@@ -159,6 +163,10 @@ dlg.onclick = (e) => {
   }
 };
 function settingsPage(tab = "일반") {
+  const old = dlg.open ? Effects.box(dlg) : null,
+    prev = Effects.selected(dlg.querySelector(".seg"));
+  const prior = dlg.querySelector(".selected")?.textContent;
+  const order = ["일반", "단축키", "크레딧"];
   let seg =
     '<div class="seg">' +
     ["일반", "단축키", "크레딧"]
@@ -220,12 +228,26 @@ function settingsPage(tab = "일반") {
       theme();
     };
   } else dlg.onchange = null;
+  Effects.settingsSwap(
+    old,
+    Math.sign(order.indexOf(tab) - order.indexOf(prior)),
+  );
+  if (prev) {
+    prev.y = dlg.querySelector(".selected").getBoundingClientRect().top;
+    Effects.move(dlg.querySelector(".seg"), prev);
+  }
 }
 function initUI() {
   $("#lights").innerHTML =
     btn("close", "닫기", "X") +
     btn("min", "최소화", "Minus") +
     btn("max", "최대화 또는 복원", "Plus");
+  el("max").addEventListener("pointermove", () =>
+    call("snapHover", { active: true }),
+  );
+  el("max").addEventListener("pointerleave", () =>
+    call("snapHover", { active: false }),
+  );
   $("#viewer").innerHTML =
     btn("side", "사이드바", "PanelLeft") +
     group(
@@ -333,6 +355,8 @@ function sidebar() {
     "</small></button>";
   let lib = $("#library"),
     old = lib.scrollTop;
+  const before = Effects.selected(lib);
+  lib.classList.remove("moving");
   lib.innerHTML =
     "<h3>보관함</h3>" +
     Object.keys(names)
@@ -347,6 +371,7 @@ function sidebar() {
       .map((a) => item(a.key, "Folder", a.name, a.items.length, a.path))
       .join("");
   lib.scrollTop = old;
+  Effects.move(lib, before);
 }
 function recount() {
   all = new Map();
@@ -362,8 +387,8 @@ function select(s, k) {
   scope = s;
   put("scope", s);
   list = collection(s);
-  show(list.find((x) => x.key == k) || list[0]);
   sidebar();
+  show(list.find((x) => x.key == k) || list[0]);
 }
 function albumEvent(m) {
   let oldIndex = list.indexOf(cur);
@@ -428,6 +453,7 @@ function title() {
     list.length < 2 || (!settings.loop && i == list.length - 1);
 }
 function film() {
+  const positions = Effects.filmBefore();
   let n = list.indexOf(cur),
     from = Math.max(0, n - 45),
     to = Math.min(list.length, n + 46);
@@ -476,6 +502,7 @@ function film() {
     active.classList.add("selected");
     strip.scrollLeft =
       active.offsetLeft + active.offsetWidth / 2 - strip.clientWidth / 2;
+    Effects.filmAfter(positions);
   }
 }
 strip.addEventListener(
@@ -553,6 +580,7 @@ function details(meta = {}) {
     "</div></section>";
 }
 function empty(error) {
+  Effects.cleanShot();
   plane.hidden = true;
   $("#empty").hidden = false;
   $("#empty").innerHTML = error
@@ -567,6 +595,7 @@ function empty(error) {
       "</div>";
   title();
   details();
+  Effects.enter($("#empty"), 0, 7, 220);
 }
 const cache = new Map();
 function preload(x) {
@@ -584,8 +613,11 @@ function preload(x) {
   while (cache.size > 4) cache.delete(cache.keys().next().value);
   return im;
 }
-async function show(x) {
+async function show(x, dir = 0) {
   let num = ++loadnum;
+  const old = cur;
+  if (!dir && old && x && old.folder === x.folder)
+    dir = Math.sign(list.indexOf(x) - list.indexOf(old));
   cur = x;
   valid = false;
   scale = panX = panY = rotation = slide = 0;
@@ -603,7 +635,7 @@ async function show(x) {
   title();
   $("#empty").hidden = true;
   let im = preload(x);
-  if (!im.complete) plane.hidden = true;
+  // Keep the last decoded photo visible while disk I/O finishes.
   try {
     if (!im.complete) await im.decode();
     if (!im.naturalWidth) throw Error();
@@ -612,6 +644,7 @@ async function show(x) {
     return;
   }
   if (num != loadnum) return;
+  Effects.photoChange(im, dir);
   photo.replaceWith(im);
   photo = im;
   photo.id = "photo";
@@ -620,7 +653,8 @@ async function show(x) {
   if (scope != "recent") {
     recent = [key, ...recent.filter((k) => k != key)].slice(0, 120);
     put("recent", recent);
-    sidebar();
+    const count = $('[data-scope="recent"] small');
+    if (count) count.textContent = collection("recent").length.toLocaleString();
   }
   title();
   place();
@@ -641,7 +675,7 @@ function step(delta) {
     stopPlayback();
     return;
   }
-  show(list[(n + list.length) % list.length]);
+  show(list[(n + list.length) % list.length], Math.sign(delta));
 }
 function place(why = "") {
   if (!valid) return;
@@ -685,9 +719,9 @@ function place(why = "") {
       : why == "mode"
         ? 300
         : why == "zoom"
-          ? 125
+          ? 165
           : why == "rotate"
-            ? 220
+            ? 285
             : why == "snap"
               ? 190
               : 0;
@@ -748,6 +782,7 @@ function releaseSwipe() {
 }
 stage.onwheel = (e) => {
   if (editor || !valid) return;
+  Effects.cleanShot();
   e.preventDefault();
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) {
     slide = clamp(slide - e.deltaX, -stage.clientWidth, stage.clientWidth);
@@ -766,6 +801,7 @@ stage.onwheel = (e) => {
 };
 stage.onpointerdown = (e) => {
   if (!editor && valid && e.button == 0) {
+    Effects.cleanShot();
     stage.setPointerCapture(e.pointerId);
     pan = [e.clientX, e.clientY, panX, panY];
   }
@@ -810,6 +846,10 @@ function toggleFav() {
   let i = list.indexOf(cur);
   favs = favs.includes(key) ? favs.filter((k) => k != key) : [key, ...favs];
   put("fav", favs);
+  Effects.pulse(
+    el("heart").querySelector("svg"),
+    favs.includes(key) ? 1.24 : 1.04,
+  );
   sidebar();
   title();
   if (scope == "fav") {
@@ -847,6 +887,10 @@ Object.assign(cmds, {
   },
   info: () => {
     info = !info;
+    if (info)
+      $$("#info section").forEach((node, i) =>
+        Effects.enter(node, 9, 0, 205, 38 + i * 28),
+      );
     panels();
   },
   close: () => (editor ? cancelEdit(true) : call("close")),
@@ -1093,4 +1137,5 @@ chrome.webview.addEventListener("message", ({ data: m }) => {
 });
 initUI();
 sidebar();
+Effects.intro();
 window.addEventListener("load", () => call("ready"));

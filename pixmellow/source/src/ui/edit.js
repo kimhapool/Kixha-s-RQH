@@ -63,6 +63,7 @@ function dims() {
 function beginEdit() {
   if (!valid || editor || busy) return;
   stopPlayback();
+  Effects.cleanShot();
   sourceW = photo.naturalWidth;
   sourceH = photo.naturalHeight;
   if (sourceW * sourceH > 80000000 || Math.max(sourceW, sourceH) > 32000) {
@@ -97,6 +98,7 @@ function beginEdit() {
   buildTools();
   render();
   mode(true);
+  Effects.toolPage(1);
   drawOverlay();
 }
 function rotateOp(w, h, turn) {
@@ -170,10 +172,12 @@ function initTab() {
 function switchTab(n) {
   if (tab === n) return;
   if (!applyPending()) return;
+  const direction = Math.sign(n - tab);
   tab = n;
   initTab();
   buildTools();
   render();
+  Effects.toolPage(direction);
 }
 function section(name, items, action = "") {
   return (
@@ -241,7 +245,13 @@ function numberInput(name, id, v, max = 32000) {
   );
 }
 function buildTools() {
-  $("#tabs").innerHTML = seg(tabs, "tab", tab);
+  const oldTab = Effects.selected($("#tabs .seg")),
+    oldOption = Effects.selected(tools.querySelector(".seg"));
+  const previousName = $("#tabs .selected")?.textContent;
+  if (previousName !== tabs[tab]) {
+    $("#tabs").innerHTML = seg(tabs, "tab", tab);
+    Effects.move($("#tabs .seg"), oldTab);
+  }
   syncHistory();
   let html = "";
   if (tab == 0) {
@@ -351,8 +361,11 @@ function buildTools() {
           btn("applySize", "크기 적용", "", "primary"),
         ),
     );
+  const scroll = tools.scrollTop;
   tools.innerHTML = html;
-  tools.scrollTop = 0;
+  tools.scrollTop = previousName === tabs[tab] ? scroll : 0;
+  if (previousName === tabs[tab])
+    Effects.move(tools.querySelector(".seg"), oldOption);
   $$("#tools input[type=range]").forEach(updateRange);
   if (tab == 1) {
     let sample = drawScaled(photo, 240, 160);
@@ -447,6 +460,7 @@ function applyPending() {
   return true;
 }
 function adjustAuto(i) {
+  Effects.changePreview();
   let { mean, dev, balance, sat } = distribution(photo);
   let val =
     i == 0
@@ -775,7 +789,7 @@ function leave() {
   cancelAnimationFrame(previewFrame);
   cursor = gesture = null;
   rangeStart = null;
-  tools.innerHTML = "";
+  plane.querySelector(".previous")?.remove();
   mode(false);
   preview.width = surface.width = 1;
 }
@@ -890,7 +904,16 @@ el("original").onkeydown = (e) => {
 el("original").onkeyup = () => compare(false);
 tabs.forEach((_, i) => (cmds["tab" + i] = () => switchTab(i)));
 filters.forEach(
-  (_, i) => (cmds["filter" + i] = () => mutate(() => (state.filter = i), true)),
+  (_, i) =>
+    (cmds["filter" + i] = () => {
+      if (state.filter === i) return;
+      Effects.changePreview();
+      mutate(() => (state.filter = i));
+      $$(".filters button").forEach((n, j) =>
+        n.classList.toggle("on", j === i),
+      );
+      Effects.pulse(el("filter" + i).querySelector("canvas"), 1.015);
+    }),
 );
 for (let i of [0, 4, 7]) cmds["auto" + i] = () => adjustAuto(i);
 for (let i = 0; i < 4; i++) {
