@@ -1,0 +1,10 @@
+tools/
+stage/
+dist/
+**/obj/
+**/bin/
+*.user
+*.pdb
+*.pfx
+*.key
+*.log

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    />
+    <title>Pixmellow</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="chrome">
+      <nav>
+        <div id="library"></div>
+        <section id="bottom"></section>
+      </nav>
+      <header id="viewer"></header>
+      <header id="editor"></header>
+      <div id="lights"></div>
+      <aside id="info"></aside>
+      <aside id="tools"></aside>
+      <footer><div id="strip"></div></footer>
+    </div>
+    <main id="stage">
+      <div id="plane">
+        <img draggable="false" id="photo" alt="" /><canvas id="preview"></canvas
+        ><canvas
+          id="gestures"
+          aria-label="사진 편집 영역"
+          tabindex="0"
+        ></canvas>
+      </div>
+      <div id="empty"></div>
+    </main>
+    <div id="screen"></div>
+    <div id="toast" role="status"></div>
+    <dialog id="dialog"></dialog>
+    <div id="edges"></div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+    <script src="render.js"></script>
+    <script src="edit.js"></script>
+  </body>
+</html>
