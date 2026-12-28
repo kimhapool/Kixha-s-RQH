@@ -34,13 +34,19 @@ sealed partial class MainWindow {
                         if(dialog.ShowDialog(this)==DialogResult.OK)value=dialog.SelectedPath;
                     break;
                 case "folder":{
-                    string name=Child(P(),S("name"));
+                    EnsureIdlePath(P());string name=Child(P(),S("name"));
                     if(Exists(name))throw new IOException("같은 이름이 있습니다.");
                     value=Directory.CreateDirectory(name).FullName;break;}
                 case "rename":{
                     string path=P();string next=Child(Path.GetDirectoryName(path)!,S("name"));
+                    EnsureIdlePath(path);EnsureIdlePath(next);
                     if(Directory.Exists(path))Directory.Move(path,next);else File.Move(path,next);
                     value=next;break;}
+                case "prepareRemoval":
+                    value=await PrepareRemoval(P(),o.GetProperty("paths").Deserialize<string[]>()!,o.GetProperty("permanent").GetBoolean());break;
+                case "discardRemoval":preparation++;prepared=null;break;
+                case "remove":value=await RemoveSelection(S("ticket"));break;
+                case "stopRemoval":stopDeleting?.Cancel();break;
                 case "open":Process.Start(new ProcessStartInfo(P()){UseShellExecute=true});break;
                 case "window":OpenWindows(o.GetProperty("paths").Deserialize<string[]>()!);break;
                 case "clipboard":Clipboard.SetText(P());RefreshCut();break;

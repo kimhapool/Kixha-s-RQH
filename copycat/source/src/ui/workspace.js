@@ -151,7 +151,9 @@ function fileMenu(e){
  if(f.dir&&sel.size===1)items.push(['Clipboard','이 폴더에 붙여넣기',()=>pasteFiles(f.path)]);
  items.push(['Files','다른 위치에 복사…',()=>transfer(false)],['FolderInput','다른 위치로 이동…',()=>transfer(true)]);
  if(sel.size===1)items.push(['Pencil','이름 변경',()=>edit(f)],['Clipboard','경로 복사',()=>rpc('clipboard',{path:f.path}).then(()=>toast('경로를 복사했습니다'))]);
+ items.push(['Trash2','삭제',()=>confirmRemoval(false)]);
  popup(e.clientX,e.clientY,items);
+ menu.lastChild.classList.add('removeAction');menu.lastChild.insertAdjacentHTML('beforeend','<kbd>Del</kbd>');
 }
 let markedTarget=null,dragScroll,dragTimer;
 function clearDrop(){

@@ -68,7 +68,7 @@ sealed partial class MainWindow:Form {
                 bool firstPage=true;core.NavigationStarting+=(_,e)=>{e.Cancel=!firstPage;firstPage=false;};
                 core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
                 core.WebMessageReceived+=Receive;
-                var html=Resource("index.html").Replace("%CSS%",Resource("style.css")).Replace("%JS%",Resource("icons.js")+"\n"+Resource("workspace.js")+"\n"+Resource("app.js")).Replace("%LOGO%",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Resource("mark.svg"))));
+                var html=Resource("index.html").Replace("%CSS%",Resource("style.css")).Replace("%JS%",Resource("icons.js")+"\n"+Resource("deletion.js")+"\n"+Resource("workspace.js")+"\n"+Resource("app.js")).Replace("%LOGO%",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Resource("mark.svg"))));
                 html=html.Replace("%SURFACE%",light?"light":"dark");
                 core.NavigationCompleted+=async(_,args)=>{
                     if(IsDisposed||closing||cover.IsDisposed)return;

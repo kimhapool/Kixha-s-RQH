@@ -98,7 +98,7 @@ function leaving(){
 const live=j=>['대기 중','분석 중','복사 중','이동 중'].includes(j.state);
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.id){let r=requests.get(d.id);requests.delete(d.id);if(r)d.error?r.reject(Error(d.error)):r.resolve(d.value);return}
- workspaceEvent(d);
+ removalEvent(d);workspaceEvent(d);
  if(d.type==='leaving'){leaving();return}
  if(d.type==='queue'){jobs=d.jobs;$('badge').textContent=jobs.filter(live).length||'';if(mode==='jobs')renderJobs();if(pref)updateSpeed()}
  if(d.type==='finish'){if(!dlg.open)toast(d.job.name+' · '+d.job.state+(d.job.skipped?' ('+d.job.skipped+'개)':''));if(!loading)refresh();updateDrives()}
@@ -198,7 +198,7 @@ function paint(){
 }
 function bottom(){
  document.body.classList.toggle('marked',!!sel.size);updateSpeed();
- $('copy').disabled=$('move').disabled=!sel.size;
+ $('remove').disabled=$('copy').disabled=$('move').disabled=!sel.size;
  $('select').classList.toggle('blue',sel.size>0);
  let size=0;let dirs=0;if(sel.size)for(const f of entries)if(sel.has(f.path)){size+=f.size;dirs+=+f.dir}
  $('selection').textContent=sel.size?sel.size.toLocaleString()+'개 선택'+(size&&!dirs?' · '+fmt(size):''):'전체 선택';
@@ -239,7 +239,7 @@ function show(key,title,icon,body,cls=''){
  mode=key;dlg.className=cls;dlg.innerHTML=`<div class="titlebar">${ico(icon)}<h2>${esc(title)}</h2>${btn('X','','닫기','','dismiss')}</div>`+body;
  $('dismiss').onclick=()=>dlg.close();if(!dlg.open)dlg.showModal();
 }
-dlg.onclose=()=>{mode='';pending=null;if($('toast')){document.body.append($('toast'));$('toast').textContent=''}dlg.innerHTML=''};
+dlg.onclose=()=>{finishRemovalDialog();mode='';pending=null;if($('toast')){document.body.append($('toast'));$('toast').textContent=''}dlg.innerHTML=''};
 function opts(map,value){return Object.entries(map).map(([k,v])=>`<option value="${k}" ${String(value)===k?'selected':''}>${esc(v)}</option>`).join('')}
 function edit(f,inside=false){
  const html=`<div class="inner"><input id="name" class="field" placeholder="폴더 이름" value="${esc(f?.name||'새 폴더')}"></div><div class="foot">${btn('','취소','','','abort')}${btn('Check',f?'변경':'만들기','','primary','submit')}</div>`;
@@ -362,7 +362,7 @@ function settings(tab='transfer'){
  const version='Copycat '+esc(info.version);
  const pages={
   transfer:line('Zap','성능 모드',select('mode',modes),info.cpu+'개 논리 프로세서 · 메모리 '+info.ram+' GB')+line('Gauge','속도 제한',select('limit',{0:'제한 없음',5:'5 MB/s',10:'10 MB/s',25:'25 MB/s',50:'50 MB/s',100:'100 MB/s',250:'250 MB/s',500:'500 MB/s'}))+line('Files','같은 이름의 항목',select('conflict',conflicts))+line('ShieldCheck','복사 후 SHA-256 검증',toggle('verify'),'다른 드라이브로 이동할 때는 항상 검증합니다.'),
-  general:line('Sun','모양',select('theme',{light:'라이트',dark:'다크',system:'Windows 설정'}))+line('Image','사진 미리보기',toggle('thumbs'))+line('Eye','숨김 항목 표시',toggle('hidden'))+line('Sparkles','유리 효과',toggle('effects'))+line('History','최근 대상 폴더',btn('Trash2','비우기','','secondary','forget'))+line('Keyboard','단축키','<small>Ctrl+C 복사　Ctrl+X 잘라내기　Ctrl+V 붙여넣기<br>Ctrl+T 새 탭　Ctrl+N 새 창　F2 이름 변경</small>'),
+  general:line('Sun','모양',select('theme',{light:'라이트',dark:'다크',system:'Windows 설정'}))+line('Image','사진 미리보기',toggle('thumbs'))+line('Eye','숨김 항목 표시',toggle('hidden'))+line('Sparkles','유리 효과',toggle('effects'))+line('History','최근 대상 폴더',btn('Trash2','비우기','','secondary','forget'))+line('Keyboard','단축키','<small>Ctrl+C 복사　Ctrl+X 잘라내기　Ctrl+V 붙여넣기<br>Ctrl+T 새 탭　Ctrl+N 새 창　F2 이름 변경<br>Delete 휴지통　Shift+Delete 영구 삭제</small>'),
   updates:line('RefreshCw','자동 업데이트',toggle('auto'),'시작 시와 4시간마다 확인하고 전송이 끝나면 설치합니다.')+line('MonitorDown',version,btn('Download','확인 및 설치','','secondary','check'),updateMsg||'Windows x64 · MSI'),
   credits:`<div class="credits"><img src="${$('logo').src}"><h2>Copycat</h2><small>Version ${esc(info.version)}</small><div>Powered By Kixha's R.Q.H</div><small>Lucide Icons　·　Microsoft Edge WebView2　·　.NET</small></div>`
  };
@@ -388,6 +388,7 @@ async function init(){
   if(!cur)return;if(pref.pins.includes(cur.path))pref.pins=pref.pins.filter(x=>x!==cur.path);else pref.pins.push(cur.path);save();side();
  },sort:()=>{const r=$('sort').getBoundingClientRect();popup(r.left-80,r.bottom+4,Object.entries(sorts).map(([k,n])=>[k===pref.sort?'Check':'',n,()=>sortBy(k)]))}};
  for(const [k,f] of Object.entries(actions))$(k).onclick=f;
+ $('remove').onclick=()=>confirmRemoval(false);
  $('selection').onclick=selectAll;$('selection').style.cursor='pointer';
  $('search').oninput=()=>filter();
  window.addEventListener('keydown',e=>{
@@ -410,7 +411,8 @@ async function init(){
   if(hot&&k==='f'){e.preventDefault();$('search').focus();return}
   if(e.target.closest('input,textarea,select,[contenteditable=true]'))return;
   if(k==='contextmenu'||(e.shiftKey&&k==='f10')){const el=files.querySelector('.focused,.sel')||files;const r=el.getBoundingClientRect();fileMenu({target:el,clientX:r.x+30,clientY:r.y+25,preventDefault(){}});e.preventDefault();return}
-  if(hot&&k==='a')selectAll(true);
+  if(k==='delete'&&!hot&&!e.altKey&&!e.metaKey){if(!e.repeat)confirmRemoval(e.shiftKey)}
+  else if(hot&&k==='a')selectAll(true);
   else if(hot&&['c','x'].includes(k)){if(!e.repeat)copySelection(k==='x')}
   else if(hot&&k==='v'){if(!e.repeat)pasteFiles()}
   else if(hot&&e.shiftKey&&k==='n')edit();

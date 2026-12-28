@@ -133,6 +133,8 @@ sealed partial class MainWindow {
             throw new IOException("새 전송을 시작할 수 없습니다.");
         var paths=request.Sources.Select(Full).Distinct(Names).ToArray();
         var target=Full(request.Target);
+        EnsureIdlePath(target);
+        if(deleting!=null)foreach(var path in paths)EnsureIdlePath(path);
         if(ticket.HasValue){
             var clip=ReadFiles();
             if(clip.Version!=ticket||clip.Move!=request.Move||!clip.Paths.SequenceEqual(paths,Names))
