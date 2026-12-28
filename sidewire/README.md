@@ -2,8 +2,8 @@
 
 Sunken NAS 1.7.0 is a two-way file transfer app for Windows 10 and 11 x64. It runs exclusively over Radmin VPN. Join the same Radmin network on both PCs. No router port forwarding or paid Sidewire service is required.
 
-- [Download Sunken NAS for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/fddb7ed5b44057432dcc7f9fe3dbe1696053d0a6/sidewire/Sidewire.msi) · MSI installer for the current user
-- [Portable EXE](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/fddb7ed5b44057432dcc7f9fe3dbe1696053d0a6/sidewire/Sidewire.exe) · run from a writable folder
+- [Download Sunken NAS for Windows](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/17e466792500ebc1ccb3af68a8ec58bbf348c603/sidewire/Sidewire.msi) · MSI installer for the current user
+- [Portable EXE](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/17e466792500ebc1ccb3af68a8ec58bbf348c603/sidewire/Sidewire.exe) · run from a writable folder
 - [Windows ZIP](./Sidewire-Windows.zip) · installer, portable EXE, Korean guide and licenses
 - [Source](./source/) · [build and test instructions](./source/BUILD.md)
 - [한국어 사용법](./source/사용법.txt) · 설치, 전송, 이어받기와 문제 해결
