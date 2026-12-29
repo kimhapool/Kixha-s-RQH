@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
     private WebView view;
     private ListenableFuture<MediaController> future;
     private MediaController controller;
-    private boolean loaded, visible;
+    private boolean loaded, visible, initialized;
     private String last="";
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Runnable clock = new Runnable(){
@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
         options.setTextZoom(100);
         view.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return true;}
-            @Override public void onPageFinished(WebView v,String url){loaded=true;last="";refresh();}
+            @Override public void onPageFinished(WebView v,String url){loaded=true;initialized=false;last="";refresh();}
         });
         view.addJavascriptInterface(new Actions(),"Radio");
         setContentView(host);
@@ -89,13 +89,16 @@ public final class MainActivity extends Activity {
         RadioService s=RadioService.active;
         if(!loaded||!visible||s==null||controller==null)return;
         try {
-            int state=controller.getPlaybackState();
-            boolean wants=controller.getPlayWhenReady();
-            String status=!s.failed.isEmpty()?s.failed:s.retrying?"재연결 중":wants && state==Player.STATE_BUFFERING?"연결 중":wants&&!controller.isPlaying()?"대기 중":"";
-            JSONObject data=new JSONObject().put("playing",controller.isPlaying()).put("wants",wants)
-                    .put("status",status).put("volume",Math.round(100*controller.getVolume()))
+            if(!initialized){view.evaluateJavascript("window.setup("+s.book.screen+")",null);initialized=true;}
+            Player p=s.player();
+            boolean wants=p.getPlayWhenReady(),ytn=!s.fm&&s.channel==s.book.ytn;
+            String status=s.fm?(!s.tuner.error.isEmpty()?s.tuner.error:wants&&s.tuner.readback==0?"주파수 맞추는 중":s.tuner.readback!=0?"수신기 주파수 확인됨":""):
+                    !s.failed.isEmpty()?s.failed:s.retrying?"재연결 중":wants&&p.getPlaybackState()==Player.STATE_BUFFERING?"연결 중":wants&&!p.isPlaying()?"대기 중":"";
+            JSONObject data=new JSONObject().put("playing",p.isPlaying()).put("wants",wants)
+                    .put("status",status).put("volume",Math.round(100*s.web.getVolume()))
+                    .put("fm",s.fm).put("frequency",s.frequency).put("channel",s.channel).put("area",s.area)
                     .put("timer",s.timerChoice).put("left",Math.max(0,(s.timerEnd-SystemClock.elapsedRealtime()+59999)/60000))
-                    .put("items",s.guide.entries).put("index",s.guide.position);
+                    .put("items",ytn?s.guide.entries:new org.json.JSONArray()).put("index",ytn?s.guide.position:-1);
             String value=data.toString();
             if(!last.equals(value)){
                 last=value;
@@ -104,25 +107,36 @@ public final class MainActivity extends Activity {
         }catch(Exception e){android.util.Log.w("RedRadio","UI update",e);}
     }
     private final class Actions {
+        @JavascriptInterface public void tune(int area,int frequency,int channel,boolean start){
+            ui.post(()->{
+                RadioService s=RadioService.active;
+                if(controller==null||s==null||!visible)return;
+                s.select(area,frequency,channel,start);
+                last="";refresh();
+            });
+        }
         @JavascriptInterface public void send(String action,int value){
             ui.post(()->{
                 RadioService s=RadioService.active;
                 if(controller==null||s==null||!visible)return;
                 switch(action){
-                    case "play":
-                        if(controller.getPlayWhenReady())controller.pause();
-                        else {
-                            if(controller.getPlaybackState()==Player.STATE_IDLE)controller.prepare();
-                            controller.play();
-                        }
+                    case "play":s.toggle();break;
+                    case "mode":s.switchMode(value==1);break;
+                    case "samsung":
+                        if(!s.fm)return;
+                        try{
+                            Intent intent=getPackageManager().getLaunchIntentForPackage("com.sec.android.app.fm");
+                            if(intent==null)throw new ActivityNotFoundException();
+                            s.tuner.request(false);startActivity(intent);
+                        }catch(Exception e){s.tuner.error="삼성 라디오 앱을 열 수 없습니다";}
                         break;
                     case "volume":
-                        controller.setVolume(Math.min(100,Math.max(0,value))/100f);
+                        s.web.setVolume(Math.min(100,Math.max(0,value))/100f);
                         break;
                     case "timer":
                         if(value>=0 && value<=180)s.timer(value);
                         break;
-                    case "refresh":s.guide.fetch();break;
+                    case "refresh":if(!s.fm&&s.channel==s.book.ytn)s.guide.fetch();break;
                 }
                 refresh();
             });

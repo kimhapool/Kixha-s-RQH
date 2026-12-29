@@ -1,25 +1,27 @@
-# YTN Radio · Red Glass
+# Kixha's Radio App · Red Glass
 
-A Korean single-station Android player for YTN News FM 94.5. This is an independent client, unaffiliated with YTN. It uses the live HLS stream linked by [YTN Radio](https://m.radio.ytn.co.kr/) and the [daily schedule](https://m.radio.ytn.co.kr/timetable.php) in Korea Standard Time. Broadcast audio belongs to its respective rights holders. This repository contains no recordings.
+An independent Android radio player for South Korea. This update extends YTN Radio with a regional frequency dial, station directory, internet playback and an experimental Samsung FM tuner. The original glass Y icon, package and signing identity are retained. The app is unaffiliated with Samsung or the broadcasters. No broadcast recordings are included.
 
-- [YTN-Radio-1.0.1.apk](./YTN-Radio-1.0.1.apk) is the signed package for Android 8.0 or newer. [Download the APK](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/ytn-radio/YTN-Radio-1.0.1.apk).
-- [source/](./source/) includes the Gradle project, Android Media3 library service and local player interface.
-- [한국어 사용법](./사용법.md) covers playback, the sleep timer and Android Auto eligibility.
+- [Kixha-Radio-2.0.0.apk](./Kixha-Radio-2.0.0.apk) is the signed update for Android 8.0 and newer. [Download the APK](https://raw.githubusercontent.com/kimhapool/Kixha-s-RQH/main/ytn-radio/Kixha-Radio-2.0.0.apk).
+- [source/](./source/) includes the Gradle project, Android Media3 library service, local player and frequency catalog.
+- [한국어 사용법](./사용법.md) covers playback, data sources, the Samsung tuner, limitations and Android Auto.
 
-## Version 1.0.1
+## Version 2.0.0
 
-The new [glass Y mark](./YTN-Radio-Logo.png) identifies the launcher, player, notification and media artwork. Install over 1.0.0 to update.
+Install over 1.0.1. Select a region and tune in 0.1 MHz FM or 9 kHz AM steps. The catalog has 2,375 regional entries for 195 stations across 168 areas. Internet playback depends on broadcaster availability. At the final check, 172 returned audio data, 16 could not be confirmed and seven had no public endpoint configured. Some streams use cleartext HTTP. The [glass Y mark](./YTN-Radio-Logo.png) remains from version 1.0.1.
 
 ## Playback
 
-Open the app and tap Play. Pause and resume return to the live feed. The service exposes one playable station to compatible media browsers and uses system media controls for background audio. The radio can still play if the schedule is unavailable. Internet access is required. Both station data and stream availability depend on the broadcaster.
+Start at Seoul 94.5 FM for YTN. Select a station from the list to change location and start playback. YTN has a daily program guide. The Android Auto media browser exposes the current station, local services and regional folders. The car host chooses the layout.
+
+Built-in FM requires compatible Samsung hardware and wired antenna earphones. It requests a physical tune and checks the returned frequency via an unofficial, firmware-dependent service interface. It does not fall back to streaming. Galaxy Z Flip7 reception and audio routing have **not been verified**. The [official Samsung SDK](https://developer.samsung.com/galaxy-fm-radio/overview.html) requires partnership. For background see the [community implementation](https://github.com/NordisApps/nordis-fm-radio).
 
 ## Build
 
-Use JDK 17 and Android SDK 36. From the source directory, run `gradlew.bat assembleDebug` on Windows or `./gradlew assembleDebug` on macOS or Linux. Set ANDROID_HOME to your SDK directory or specify sdk.dir in a local.properties file. The release configuration accepts RED_STORE and RED_PASS for a local signing store with alias redradio. Private signing material is excluded.
+Use JDK 17 and Android SDK 36. From source/ run `gradlew.bat assembleDebug` on Windows or `./gradlew assembleDebug` on macOS or Linux. Set ANDROID_HOME to your SDK directory. Release signing accepts RED_STORE and RED_PASS with the alias redradio. Private signing material is excluded.
 
 ## Verification
 
-The release was installed in an Android 16 emulator. The system reported active stereo audio at 22,050 Hz with the screen off. An independent Android MediaBrowser client checked library access and transport controls. A physical vehicle and Google Play distribution have not been verified. The car host chooses the layout.
+The Android 16 emulator accepted the update over 1.0.1. Playback checks included YTN, MBC FM4U, KBS 1 Radio, KBS Cool FM and Busan MBC FM4U. An independent Android MediaBrowser client browsed regions and played, paused and resumed YTN. No physical vehicle or Google Play verification.
 
-SHA-256 `728c32ac30c35a5dce989ec14419cf4ee98fdf3e7af30930db2f8bf5c72b986e`
+SHA-256 `cd7fbfec525cad44efa30d3e6b5618ef7d723a3bc685938753fb984acf2ebbf8`

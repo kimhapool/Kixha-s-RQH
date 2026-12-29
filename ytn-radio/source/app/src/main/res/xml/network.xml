@@ -1,0 +1,24 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">115.68.194.186</domain>
+        <domain includeSubdomains="false">123.140.197.22</domain>
+        <domain includeSubdomains="false">123.254.72.24</domain>
+        <domain includeSubdomains="false">203.251.91.122</domain>
+        <domain includeSubdomains="false">61.82.49.4</domain>
+        <domain includeSubdomains="false">61.85.197.53</domain>
+        <domain includeSubdomains="false">andong.webcasting.co.kr</domain>
+        <domain includeSubdomains="false">icecast.radios.kr</domain>
+        <domain includeSubdomains="false">kdbmobile.clouducs.com</domain>
+        <domain includeSubdomains="false">live.cdn.smilecdn.com</domain>
+        <domain includeSubdomains="false">live.dgcpbc.co.kr</domain>
+        <domain includeSubdomains="false">live.wjmbc.co.kr</domain>
+        <domain includeSubdomains="false">media.ggn.or.kr</domain>
+        <domain includeSubdomains="false">mlive2.febc.net</domain>
+        <domain includeSubdomains="false">onair.mapofm.net</domain>
+        <domain includeSubdomains="false">onair1.cpbc.co.kr</domain>
+        <domain includeSubdomains="false">pbcradio.dynamicsmart.com</domain>
+        <domain includeSubdomains="false">radiostream.communityradio.kr</domain>
+        <domain includeSubdomains="false">stream.yubinet.com</domain>
+    </domain-config>
+</network-security-config>
