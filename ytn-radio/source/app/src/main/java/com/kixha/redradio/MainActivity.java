@@ -115,6 +115,18 @@ public final class MainActivity extends Activity {
                 last="";refresh();
             });
         }
+        @JavascriptInterface public void swap(int fromArea,int fromFrequency,int area,int frequency){
+            ui.post(()->{
+                RadioService s=RadioService.active;
+                if(!visible||s==null||controller==null)return;
+                if(!s.favorites.swap(fromArea,fromFrequency,area,frequency,s.fm))return;
+                int i=s.book.at(area,frequency);
+                if(s.area!=area||s.frequency!=frequency||!s.player().getPlayWhenReady())
+                    s.select(area,frequency,i,s.fm||s.book.has(i));
+                s.widgetChanged();
+                refresh();
+            });
+        }
         @JavascriptInterface public void favorite(int area,int frequency,int operation){
             ui.post(()->{
                 RadioService s=RadioService.active;
@@ -129,6 +141,7 @@ public final class MainActivity extends Activity {
                 RadioService s=RadioService.active;
                 if(controller==null||s==null||!visible)return;
                 switch(action){
+                    case "haptic":view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);break;
                     case "pin":RadioWidget.pin(MainActivity.this);break;
                     case "play":s.toggle();break;
                     case "mode":s.switchMode(value==1);break;

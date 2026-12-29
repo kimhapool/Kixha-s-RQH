@@ -49,6 +49,13 @@ final class Favorites {
         }
         prefs.edit().putString("favorites",rows(false).toString()).apply();
     }
+    boolean swap(int a,int f,int otherArea,int otherFrequency,boolean fm){
+        int first=find(a,f),second=find(otherArea,otherFrequency);
+        if(first<0||second<0||first==second||fm&&(f<0||otherFrequency<0))return false;
+        java.util.Collections.swap(list,first,second);
+        prefs.edit().putString("favorites",rows(false).toString()).apply();
+        return true;
+    }
     JSONArray rows(boolean fm){
         JSONArray out=new JSONArray();
         for(int[] v:list)if(!fm||v[1]>0)out.put(new JSONArray().put(v[0]).put(v[1]).put(v[2]));

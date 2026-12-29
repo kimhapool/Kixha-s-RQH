@@ -86,6 +86,13 @@ header{top:2%}.toptune{display:flex;align-items:center;justify-content:space-bet
 @keyframes starred{0%{transform:scale(.78)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
 
 
+.quick .preset{touch-action:none;position:relative;-webkit-touch-callout:none}
+.quick .preset.holding::after{content:"";position:absolute;bottom:0;height:3px;left:0;right:0;transform-origin:left center;background:#ff7764;animation:holding .5s linear both}
+.paused.phone .preset.holding::after{animation-play-state:running!important}
+@keyframes holding{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.chooser .results button[data-do="browse"]{justify-content:center;background:#ffffff14;border-radius:18px;border:0}
+.chooser .results button time{flex:none}
+
 </style><body><script>const qs=s=>document.querySelector(s), list=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
 
 const paths={
@@ -117,6 +124,58 @@ const header=(tool=live)=>`<header>${brand}${tool}</header>`
 paths.star='<path d="m12 2.8 2.94 5.94 6.56.96-4.75 4.63 1.12 6.54L12 17.8l-5.87 3.07 1.12-6.54L2.5 9.7l6.56-.96Z"/>'
 paths.pin='<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/>'
 paths.up='<path d="M4 4h16M6 14l6-6 6 6m-6-6v13"/>'
+function wirePreset(button,area,frequency,play){
+ let timeout=0,skipClick=false,pointer=-1,origin
+ function reset(){
+   clearTimeout(timeout);timeout=0;pointer=-1
+   button.classList.remove('holding')
+ }
+ button.oncontextmenu=e=>e.preventDefault()
+ button.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   reset();skipClick=false;pointer=e.pointerId;origin=[e.clientX,e.clientY]
+   button.setPointerCapture(pointer)
+   button.classList.add('holding')
+   timeout=setTimeout(()=>{
+      if(!button.isConnected||!qs('#sheet').hidden||document.hidden){reset();return}
+      skipClick=true;reset();send('haptic');choosePreset(area,frequency)
+   },500)
+ }
+ button.onpointermove=e=>{
+   if(e.pointerId===pointer&&Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>13){skipClick=true;reset()}
+ }
+ button.onpointercancel=()=>{skipClick=true;reset()}
+ button.onpointerup=button.onlostpointercapture=reset
+ button.onclick=e=>{
+   if((skipClick&&e.detail!==0)||!qs('#sheet').hidden){e.preventDefault();return}
+   play()
+ }
+ button.onkeydown=e=>{
+   if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
+     e.preventDefault();choosePreset(area,frequency)
+   }
+ }
+}
+function choosePreset(area,frequency){
+ const sheet=qs('#sheet')
+ sheet.hidden=false;qs('main').classList.add('show')
+ sheet.innerHTML='<div class="panel chooser" role="dialog" aria-label="즐겨찾기 변경" aria-modal="true"><section>즐겨찾기 변경'+btn('close','닫기',icon('close'))+'</section><div class="results"></div></div>'
+ const out=qs('.chooser .results')
+ for(const [a,f,i] of data.favorites){
+   if(area===a&&frequency===f)continue
+   const b=document.createElement('button'),span=document.createElement('span'),meta=document.createElement('small'),dial=document.createElement('time')
+   span.textContent=book.names[i]||'FM 수신기'
+   meta.textContent=book.regions[a]+(!data.fm&&!book.available[i]?' · 인터넷 미제공':!data.fm&&!book.checked[i]?' · 연결 미확인':'')
+   dial.textContent=frequencyText(f)
+   span.append(meta);b.append(span,dial)
+   b.onclick=()=>{closePanel();Radio.swap(area,frequency,a,f)}
+   out.append(b)
+ }
+ if(!out.childElementCount){
+   out.innerHTML='<p>다른 즐겨찾기가 없습니다</p>'+btn('browse','방송국 찾기','방송국 찾기')
+ }
+}
+
 function marked(a,f){return data.favorites.some(r=>r[0]===a&&r[1]===f)}
 function saveStation(a,f){Radio.favorite(a,f,marked(a,f)?0:1)}
 let redrawList=null,chipKey=''
@@ -142,7 +201,7 @@ function showFavorites(){
     b.className='preset'+(data.area===a&&data.frequency===f?' current':'')
     b.ariaLabel=region+' '+frequencyText(f)+' '+name
     b.append(freq,line)
-    b.onclick=()=>tune(f,i,a,data.fm||book.available[i])
+    wirePreset(b,a,f,()=>tune(f,i,a,data.fm||book.available[i]))
     box.append(b)
  })
  if(redrawList)redrawList()
@@ -349,6 +408,7 @@ document.addEventListener('click',e=>{
  case 'region':directory(true);break
  case 'stations':directory(false);break
  case 'favorite':saveStation(data.area,data.frequency);break
+ case 'browse':closePanel();directory(false);break
  case 'pin':send('pin');break
  case 'samsung':send('samsung');break
  case 'play':send('play');break
