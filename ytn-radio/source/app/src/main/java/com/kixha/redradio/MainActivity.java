@@ -96,7 +96,7 @@ public final class MainActivity extends Activity {
                     !s.failed.isEmpty()?s.failed:s.retrying?"재연결 중":wants&&p.getPlaybackState()==Player.STATE_BUFFERING?"연결 중":wants&&!p.isPlaying()?"대기 중":"";
             JSONObject data=new JSONObject().put("playing",p.isPlaying()).put("wants",wants)
                     .put("status",status).put("volume",Math.round(100*s.web.getVolume()))
-                    .put("fm",s.fm).put("frequency",s.frequency).put("channel",s.channel).put("area",s.area)
+                    .put("favorites",s.favorites.rows(s.fm)).put("fm",s.fm).put("frequency",s.frequency).put("channel",s.channel).put("area",s.area)
                     .put("timer",s.timerChoice).put("left",Math.max(0,(s.timerEnd-SystemClock.elapsedRealtime()+59999)/60000))
                     .put("items",ytn?s.guide.entries:new org.json.JSONArray()).put("index",ytn?s.guide.position:-1);
             String value=data.toString();
@@ -115,11 +115,21 @@ public final class MainActivity extends Activity {
                 last="";refresh();
             });
         }
+        @JavascriptInterface public void favorite(int area,int frequency,int operation){
+            ui.post(()->{
+                RadioService s=RadioService.active;
+                if(!visible||s==null||controller==null)return;
+                s.favorites.change(area,frequency,operation,s.fm);
+                s.widgetChanged();
+                refresh();
+            });
+        }
         @JavascriptInterface public void send(String action,int value){
             ui.post(()->{
                 RadioService s=RadioService.active;
                 if(controller==null||s==null||!visible)return;
                 switch(action){
+                    case "pin":RadioWidget.pin(MainActivity.this);break;
                     case "play":s.toggle();break;
                     case "mode":s.switchMode(value==1);break;
                     case "samsung":

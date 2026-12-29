@@ -43,7 +43,7 @@ final class SamsungTuner extends SimpleBasePlayer {
             .setCurrentMediaItemIndex(0).setPlayWhenReady(wants,PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(tuning?STATE_BUFFERING:STATE_READY).build();
     }
-    void changed(){if(!closed)invalidateState();}
+    void changed(){if(!closed){invalidateState();host.widgetChanged();}}
     boolean hasHeadphones(){
         for(AudioDeviceInfo device:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
             switch(device.getType()){

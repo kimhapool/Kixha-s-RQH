@@ -13,7 +13,7 @@ Windows apps, Android apps, game editing tools, patches, and Android APKS files,
 | [Copycat](./copycat/) | Adaptive file copy and move for Windows, auto-updating MSI and C# source |
 | [Cadence](./cadence/) | Windows ADOFAI chart practice app, optional game clock plugin and C# source |
 | [Morphy](./morphy/) | Windows file converter with HWP and HWPX support, MSI package and C# source |
-| [Kixha's Radio App](./ytn-radio/) | Korean radio tuner (formerly YTN Radio), Android Auto media service, signed APK and source |
+| [Kixha's Radio App](./ytn-radio/) | Korean radio tuner (formerly YTN Radio), favorites, home widget, Android Auto, signed APK and source |
 | [Tumblo](./tumblo/) | Native Android 3D dice roller, dark and light themes, signed APK and Kotlin source |
 
 Large APKS and Windows ZIP files use Git LFS. Run `git lfs pull` after cloning to retrieve them. Extract a Windows ZIP before launching its EXE; keep any included `_internal` directory beside the executable.

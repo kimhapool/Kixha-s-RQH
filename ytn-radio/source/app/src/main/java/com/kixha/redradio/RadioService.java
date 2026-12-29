@@ -23,6 +23,13 @@ public final class RadioService extends MediaLibraryService {
     ExoPlayer web;
     SamsungTuner tuner;
     Stations book;
+    Favorites favorites;
+    private final Runnable repaint=()->RadioWidget.update(this);
+    void widgetChanged(){
+        if(active!=this)return;
+        handler.removeCallbacks(repaint);
+        handler.postDelayed(repaint,80);
+    }
     Guide guide;
     private SharedPreferences prefs;
     private byte[] cover;
@@ -68,6 +75,7 @@ public final class RadioService extends MediaLibraryService {
     }
     private void save(){
         prefs.edit().putInt("area",area).putInt("frequency",frequency).putInt("channel",channel).putBoolean("fm",fm).apply();
+        widgetChanged();
     }
     private void clearRetry(){
         handler.removeCallbacks(retry);retrying=false;retries=0;failed="";
@@ -118,6 +126,7 @@ public final class RadioService extends MediaLibraryService {
     @Override public void onCreate(){
         super.onCreate();
         book=new Stations(this);
+        favorites=new Favorites(this,book);
         prefs=getSharedPreferences("radio2",MODE_PRIVATE);
         area=prefs.getInt("area",0);
         if(area<0||area>=book.regions.length())area=0;
@@ -170,7 +179,15 @@ public final class RadioService extends MediaLibraryService {
         session=new MediaLibrarySession.Builder(this,player(),new Library())
             .setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
-        active=this;tick.run();
+        Player.Listener widgetListener=new Player.Listener(){
+            @Override public void onEvents(Player player,Player.Events events){
+                if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,Player.EVENT_PLAYER_ERROR,Player.EVENT_MEDIA_ITEM_TRANSITION))
+                    widgetChanged();
+            }
+        };
+        web.addListener(widgetListener);tuner.addListener(widgetListener);
+        active=this;tick.run();widgetChanged();
     }
     void reconnect(){
         handler.removeCallbacks(retry);
@@ -230,7 +247,7 @@ public final class RadioService extends MediaLibraryService {
         }
     }
     @Override public void onDestroy(){
-        active=null;handler.removeCallbacksAndMessages(null);
+        active=null;handler.removeCallbacksAndMessages(null);RadioWidget.update(this);
         guide.close();session.release();web.release();tuner.release();super.onDestroy();
     }
 }
