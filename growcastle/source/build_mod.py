@@ -28,7 +28,7 @@ def string_pool(chunk):
         else: result.append(chunk[p:p+n*2].decode('utf-16-le'))
     return result
 
-def manifest(data):
+def manifest(data, offline=True):
     output=[]; p=8; skip=0; changes=[]
     while p<len(data):
         kind,header,size=struct.unpack_from('<HHI',data,p)
@@ -50,7 +50,9 @@ def manifest(data):
                 return pool[raw] if raw!=0xffffffff else None
             named={name(a):value(a) for a in attrs}
             n=named.get('name','') or ''
-            remove=(tag.startswith('uses-permission') and (n in ['android.permission.INTERNET','android.permission.ACCESS_NETWORK_STATE','com.android.vending.BILLING','com.google.android.gms.permission.AD_ID'] or n.startswith('android.permission.ACCESS_ADSERVICES_')))
+            blocked=['com.android.vending.BILLING','com.google.android.gms.permission.AD_ID']
+            if offline: blocked += ['android.permission.INTERNET','android.permission.ACCESS_NETWORK_STATE']
+            remove=(tag.startswith('uses-permission') and (n in blocked or n.startswith('android.permission.ACCESS_ADSERVICES_')))
             remove |= tag=='provider' and n=='com.google.android.gms.ads.MobileAdsInitProvider'
             remove |= tag=='meta-data' and n in ['com.android.vending.splits','com.android.vending.splits.required']
             if remove:
@@ -69,6 +71,10 @@ def manifest(data):
     return data[:4]+struct.pack('<I',len(result)+8)+result,changes
 
 def main():
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--network-enabled',action='store_true')
+    args=parser.parse_args()
     original=(ROOT/'libil2cpp.so').read_bytes()
     assert hashlib.sha256(original).hexdigest()=='22a6b4fcda1f5e78ce9b6d772db0280690cc57d57a1829b83975c7ee238c10e1', 'Unsupported game binary'
     lib=bytearray(original); report=[]
@@ -106,7 +112,7 @@ def main():
         for e in base.infolist():
             if e.filename.startswith('META-INF/') and e.filename.upper().endswith(('.RSA','.DSA','.EC','.SF','MANIFEST.MF')): continue
             data=base.read(e)
-            if e.filename=='AndroidManifest.xml': data,changes=manifest(data)
+            if e.filename=='AndroidManifest.xml': data,changes=manifest(data,offline=not args.network_enabled)
             out.writestr(e,data)
         for e in split.infolist():
             if e.filename.startswith('lib/') and not e.is_dir():

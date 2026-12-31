@@ -1,14 +1,18 @@
-# Grow Castle Offline v0.2.0
+# Grow Castle Network v0.3.0
 
-GrowCastle 1.51.12 ARM64 기반의 단일 APK입니다. 광고를 끄고, 3배속·자동전투·유료 상점을 오프라인에서 사용할 수 있도록 수정했습니다.
+GrowCastle 1.51.12 ARM64 기반의 단일 APK입니다. v0.2.0의 광고 제거·무료 3배속·자동전투·로컬 상점 기능을 유지하고, 게임의 네트워크 접근 권한을 복원했습니다.
 
-[APK 다운로드](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/growcastle/mods/GrowCastle-1.51.12-Offline-v0.2.0.apk)
+[네트워크 버전 APK 다운로드](https://media.githubusercontent.com/media/kimhapool/Kixha-s-RQH/main/growcastle/mods/GrowCastle-1.51.12-Network-v0.3.0.apk)
+
+[기존 오프라인 버전](./README-OFFLINE-v0.2.0.md)
 
 ## 설치
 
-`GrowCastle-1.51.12-Offline-v0.2.0.apk` 하나를 안드로이드 기기로 옮겨 설치합니다. APKS 설치기는 필요하지 않습니다. ARM64 전용이며 최소 Android 7.0입니다. 실제 실행 검증은 Android 11 에뮬레이터에서 했습니다.
+`GrowCastle-1.51.12-Network-v0.3.0.apk` 하나를 안드로이드 기기로 옮겨 설치합니다. APKS 설치기는 필요하지 않습니다. ARM64 전용이며 최소 Android 7.0입니다. 실제 실행 검증은 Android 11 에뮬레이터에서 했습니다.
 
 원본 앱과 서명이 달라 원본 위에 업데이트 설치할 수 없습니다. 원본 삭제는 앱 내부 데이터를 지우므로 필요한 저장 데이터가 있다면 먼저 보존해야 합니다. 이 수정판의 후속 업데이트에는 같은 서명키를 유지해야 합니다.
+
+v0.2.0과 같은 키로 서명했습니다. 기존 수정판 위에 업데이트 설치할 수 있습니다. 앱을 삭제하거나 데이터를 초기화할 필요가 없습니다.
 
 ## 사용법
 
@@ -42,15 +46,13 @@ GrowCastle 1.51.12 ARM64 기반의 단일 APK입니다. 광고를 끄고, 3배�
 
 ## 연결 및 저장
 
-APK에서 `INTERNET`과 결제·광고 관련 권한을 제거했습니다. 광고 초기화를 비활성화했고, 상점은 내장 JSON을 사용합니다. 클라우드 저장·길드·랭킹·온라인 이벤트·계정 동기화는 이용할 수 없습니다. 오프라인 진행은 기기 안에 저장됩니다.
+`INTERNET`과 `ACCESS_NETWORK_STATE` 권한을 복원했습니다. 게임에 남아 있는 서버 통신은 네트워크를 사용할 수 있습니다. 광고 초기화는 꺼져 있으며, 상품 목록과 무료 보상은 기존 로컬 구성을 유지합니다.
 
-이 파일을 온라인 계정에 연결하는 용도로 사용하지 마세요. 다른 앱이나 브라우저의 네트워크를 차단하는 도구는 아닙니다.
+이는 네트워크 차단 해제입니다. 서버가 수정판 데이터나 로그인·클라우드 저장을 받아들이는 것까지 보장하지 않습니다. 무료 상품이 실제 결제·구독 권한으로 등록되는 것은 아닙니다. 원본 앱은 설치하거나 온라인 실행하지 않았습니다.
 
 ## 검증 범위
 
-Android Emulator API 30, ARM64 변환 실행, 4코어·무음·Wi-Fi/모바일 데이터 꺼짐 상태에서 검증했습니다. 일반 상점 26개 상품과 영웅 슬롯·황금 나팔을 실제로 눌렀습니다. 패키지 지급, 반복 구매, 저장 후 재실행, S/L/E 상자 개봉, 장비 가방 확장, 3배속과 자동전투 연속 진행을 확인했습니다.
-
-실물 휴대폰, 다른 Android 버전, 모든 후반 콘텐츠와 룬 개봉은 검증하지 않았습니다. 전체 게임의 모든 서버 의존 콘텐츠를 재구현한 버전은 아닙니다. 상세 근거는 `TEST_STATUS.md`와 보고서 ZIP에 있습니다.
+이번 버전의 실제 설치·실행·통신 결과는 `TEST_STATUS.md`에 기록합니다. v0.2.0의 상세 상점 기능 검증은 기존 오프라인 보고서에 보존했습니다. 실물 휴대폰과 계정 로그인·클라우드 동기화는 미검증입니다.
 
 ## 재빌드
 
@@ -58,7 +60,9 @@ Android Emulator API 30, ARM64 변환 실행, 4코어·무음·Wi-Fi/모바일 �
 
 1. 소스 폴더에서 `python -m pip install -r requirements.txt`
 2. `python prepare.py "원본 GrowCastle1.51.12.apks 경로"`
-3. `python build_mod.py`
-4. 로컬 전용 `private/growcastle-offline.jks`와 `private/signing-password.txt`를 준비하고 `sign.ps1 -BuildTools "Android build-tools 경로"`를 실행합니다.
+3. `python build_mod.py --network-enabled`
+4. 로컬 전용 `private/growcastle-offline.jks`와 `private/signing-password.txt`를 준비하고 `sign.ps1 -BuildTools "Android build-tools 경로" -OutputName GrowCastle-1.51.12-Network-v0.3.0.apk`를 실행합니다.
 
 배포한 서명키와 비밀번호는 공개 소스와 보고서에 포함하지 않았습니다. 다른 키로 만든 APK는 이 배포판에 업데이트 설치되지 않습니다. 기존 원본 네이티브 라이브러리 해시가 다르면 빌드를 중단합니다.
+
+기존 v0.2.0 배포 APK를 보존한 경우 `python build_network.py "원본 APKS 경로" --offline-apk "v0.2.0 APK 경로"`로 게임 코드와 리소스를 그대로 복사하고 Manifest만 변경할 수 있습니다. 이후 같은 서명 단계를 실행합니다.

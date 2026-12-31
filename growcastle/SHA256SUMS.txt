@@ -1,1 +1,2 @@
+ce2e84ad379f950f496899befa40d9704ea9e767f26b1e5c56dc0f56b71447bc  GrowCastle-1.51.12-Network-v0.3.0.apk
 983f9d47e856be4f00e7d8bcf61b2d21684e6180475e0e5c5c8457c148e99a1d  GrowCastle-1.51.12-Offline-v0.2.0.apk
