@@ -1,0 +1,6 @@
+private/
+*.apk
+*.so
+offline-shop.*
+catalog.h
+__pycache__/

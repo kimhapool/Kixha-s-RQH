@@ -1,0 +1,374 @@
+{
+  "Result": 0,
+  "ModifiedDate": "offline-v0.2.0",
+  "Items": {
+    "gold3": {
+      "id": "offline.gold3",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 3
+        }
+      ]
+    },
+    "crystal3": {
+      "id": "offline.crystal3",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Crystal",
+          "value": 100
+        }
+      ]
+    },
+    "gold5": {
+      "id": "offline.gold5",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 5
+        }
+      ]
+    },
+    "crystal5": {
+      "id": "offline.crystal5",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Crystal",
+          "value": 250
+        }
+      ]
+    },
+    "gold10": {
+      "id": "offline.gold10",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 10
+        }
+      ]
+    },
+    "crystal10": {
+      "id": "offline.crystal10",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Crystal",
+          "value": 500
+        }
+      ]
+    },
+    "gold30": {
+      "id": "offline.gold30",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 30
+        }
+      ]
+    },
+    "crystal30": {
+      "id": "offline.crystal30",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Crystal",
+          "value": 1500
+        }
+      ]
+    },
+    "gold50": {
+      "id": "offline.gold50",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 50
+        }
+      ]
+    },
+    "crystal50": {
+      "id": "offline.crystal50",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Crystal",
+          "value": 3000
+        }
+      ]
+    },
+    "auto5": {
+      "id": "offline.auto5",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "AutoBattle",
+          "value": 5
+        }
+      ]
+    },
+    "itembox5": {
+      "id": "offline.itembox5",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "ItemBox",
+          "value": 5
+        }
+      ]
+    },
+    "auto10": {
+      "id": "offline.auto10",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "AutoBattle",
+          "value": 10
+        }
+      ]
+    },
+    "itembox10": {
+      "id": "offline.itembox10",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "ItemBox",
+          "value": 10
+        }
+      ]
+    },
+    "auto30": {
+      "id": "offline.auto30",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "AutoBattle",
+          "value": 30
+        }
+      ]
+    },
+    "itembox30": {
+      "id": "offline.itembox30",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "ItemBox",
+          "value": 30
+        }
+      ]
+    },
+    "auto50": {
+      "id": "offline.auto50",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "AutoBattle",
+          "value": 50
+        }
+      ]
+    },
+    "itembox50": {
+      "id": "offline.itembox50",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "ItemBox",
+          "value": 50
+        }
+      ]
+    },
+    "speed3": {
+      "id": "offline.speed3",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "GameSpeed",
+          "value": 3
+        }
+      ]
+    },
+    "speed10": {
+      "id": "offline.speed10",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "GameSpeed",
+          "value": 10
+        }
+      ]
+    },
+    "speed20": {
+      "id": "offline.speed20",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "GameSpeed",
+          "value": 20
+        }
+      ]
+    },
+    "package1": {
+      "id": "offline.package1",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 5
+        },
+        {
+          "name": "Crystal",
+          "value": 100
+        },
+        {
+          "name": "ItemBox",
+          "value": 5
+        },
+        {
+          "name": "AutoBattle",
+          "value": 5
+        }
+      ]
+    },
+    "package2": {
+      "id": "offline.package2",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 10
+        },
+        {
+          "name": "Crystal",
+          "value": 250
+        },
+        {
+          "name": "ItemBox",
+          "value": 10
+        },
+        {
+          "name": "AutoBattle",
+          "value": 10
+        }
+      ]
+    },
+    "package3": {
+      "id": "offline.package3",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 15
+        },
+        {
+          "name": "Crystal",
+          "value": 500
+        },
+        {
+          "name": "ItemBox",
+          "value": 15
+        },
+        {
+          "name": "AutoBattle",
+          "value": 15
+        }
+      ]
+    },
+    "package4": {
+      "id": "offline.package4",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 20
+        },
+        {
+          "name": "Crystal",
+          "value": 1500
+        },
+        {
+          "name": "ItemBox",
+          "value": 20
+        },
+        {
+          "name": "AutoBattle",
+          "value": 20
+        }
+      ]
+    },
+    "package5": {
+      "id": "offline.package5",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "Gold",
+          "value": 25
+        },
+        {
+          "name": "Crystal",
+          "value": 3000
+        },
+        {
+          "name": "ItemBox",
+          "value": 25
+        },
+        {
+          "name": "AutoBattle",
+          "value": 25
+        }
+      ]
+    },
+    "goldenHorn": {
+      "id": "offline.goldenHorn",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "GoldenHorn",
+          "value": 1
+        }
+      ]
+    },
+    "unitSlot": {
+      "id": "offline.unitSlot",
+      "bonus": 0,
+      "discount": 0,
+      "items": [
+        {
+          "name": "UnitSlot",
+          "value": 1
+        }
+      ]
+    }
+  }
+}

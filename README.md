@@ -4,6 +4,7 @@ Windows apps, Android apps, game editing tools, patches, and Android APKS files,
 
 | Section | Contents |
 | --- | --- |
+| [Grow Castle Offline](./growcastle/) | GrowCastle 1.51.12 ARM64 offline mod, signed single APK, local shop and rebuild sources |
 | [PvZ Studio](./pvz-studio/) | Windows editor source, executable package, Plants vs. Zombies FREE 3.19.0 APKS |
 | [Battle Cats Studio](./battle-cats-studio/) | Windows editor source, executable package, Korean Battle Cats 16.0.0 APKS |
 | [Jam Bus](./jam-bus/) | Original and modified Jam Bus 41.0 APKS files |
