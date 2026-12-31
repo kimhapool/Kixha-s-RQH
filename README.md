@@ -1,4 +1,4 @@
-# Kixha's RQH
+# Kixha's R.Q.H
 
 Windows apps, Android apps, game editing tools, patches, and Android APKS files, grouped by project.
 
