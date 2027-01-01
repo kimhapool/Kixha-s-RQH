@@ -10,7 +10,7 @@ namespace Copycat;
 record Request(string[] Sources,string Target,bool Move,string Conflict="keep",bool Verify=false,string Mode="auto",int Limit=0);
 record Omission(string Path,string Reason);
 record Report(string Id,string Name,string Target,bool Move,string State,long Total,long Bytes,int Files,int Done,int Skipped,int Failed,string[] Errors,string Current,int Workers,string Route,double Rate,double Elapsed,bool Paused,string Date,bool Checked,Omission[]? Omissions=null);
-sealed class Transfer(Request request)
+sealed partial class Transfer(Request request,Func<string,Device>? readDevice=null)
 {
     record Entry(string Src,string Dst,long Size,bool Replace,bool Rename);
     readonly List<Entry> plan=[];
@@ -38,6 +38,7 @@ sealed class Transfer(Request request)
     double lastTime,rate;
     bool verify;
     int lanes;
+    bool direct;
     public bool Finished=>state is "완료" or "오류" or "취소됨" or "일부 건너뜀";
     public void Pause(bool pause){
         lock(sync){
@@ -59,7 +60,8 @@ sealed class Transfer(Request request)
     public Report Snapshot(){
         lock(sync){
             double now=timer.Elapsed.TotalSeconds;
-            long b=Interlocked.Read(ref bytes);
+            long b=Math.Min(total,Interlocked.Read(ref bytes)+Interlocked.Read(ref pendingBytes));
+            if(b<lastBytes){lastBytes=b;lastTime=now;rate=0;}
             if(now-lastTime>=.35){
                 double speed=Math.Max(0,b-lastBytes)/(now-lastTime);
                 rate=rate==0?speed:rate*.4+speed*.6;
@@ -77,6 +79,8 @@ sealed class Transfer(Request request)
         try {
             Journal=new UndoBatch(Input.Move?"이동":"복사",Snapshot().Name,Id);
             Prepare(); Checkpoint(); state=Input.Move?"이동 중":"복사 중";
+            RunTrees();
+            if(plan.Count>1)plan.Sort((a,b)=>b.Size.CompareTo(a.Size));
             foreach(var f in folders){
                 Checkpoint();
                 if(f.Fresh){
@@ -84,7 +88,8 @@ sealed class Transfer(Request request)
                     Journal.MadeFolder(f.Dest);
                 }else Check(f.Dest);
             }
-            Execute();
+            RunBatches();
+            if(plan.Count>0)Execute();
             for(int i=folders.Count-1;i>=0;i--){
                 Checkpoint(); var f=folders[i];
                 try{
@@ -122,31 +127,60 @@ sealed class Transfer(Request request)
             }
         }
         var drives=new Dictionary<string,Device>(Names);
-        var dest=Device.Read(target);
+        var dest=(readDevice??Device.Read)(target);
         bool slow=dest.Slow;
         List<string> top=[];
+        var checkedParents=new HashSet<string>(Names);
+        var cached=new Dictionary<string,FileSystemInfo>(Names);
         foreach(string src in roots){
             Checkpoint(); current=src;
             if(Path.GetDirectoryName(src)==null)throw new IOException("드라이브 전체는 선택할 수 없습니다.");
             bool nested=false;
             for(string? p=Path.GetDirectoryName(src);p!=null;p=Path.GetDirectoryName(p))if(names.Contains(p)){nested=true;break;}
             if(nested)continue;
-            Check(src);
+            var parent=Path.GetDirectoryName(src)!;
+            if(checkedParents.Add(parent))Check(parent);
             if(Inside(target,src))throw new IOException("원본 내부로 전송할 수 없습니다.");
             var root=Path.GetPathRoot(src)!;
-            if(!drives.ContainsKey(root))drives[root]=Device.Read(src);
+            if(!drives.ContainsKey(root))drives[root]=(readDevice??Device.Read)(src);
             if(drives[root].Format is "FAT" or "FAT32" or "exFAT")noStreams.Add(root);
             top.Add(src);
         }
         slow|=drives.Values.Any(d=>d.Slow);
         route=string.Join(" + ",drives.Values.Select(d=>d.Type).Distinct())+" → "+dest.Type;
+        // A bulk selection would otherwise repeat parent and file attribute
+        // queries for every name. Bound enumeration of unrelated siblings.
+        var existing=new HashSet<string>(Names);
+        bool listed=false;
+        if(top.Count>=64){
+            foreach(var group in top.GroupBy(p=>Path.GetDirectoryName(p)!,Names).Where(g=>g.Count()>=64)){
+                try{
+                    foreach(var item in new DirectoryInfo(group.Key).EnumerateFileSystemInfos().Take(group.Count()*3)){
+                        Checkpoint();
+                        if(names.Contains(item.FullName))cached[item.FullName]=item;
+                    }
+                }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+            }
+            try{
+                foreach(var item in Directory.EnumerateFileSystemEntries(target).Take(top.Count*3)){
+                    Checkpoint();existing.Add(item);
+                }
+                listed=existing.Count<top.Count*3;
+            }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+        }
         long needed=0;
         foreach(string src in top){
             string output=Path.Combine(target,Path.GetFileName(src));
             if(Names.Equals(src,output)&&(Input.Move||Input.Conflict!="keep"))throw new IOException("원본과 대상이 같습니다.");
             if(!Names.Equals(src,output)&&outputRoots.Contains(output))throw new IOException("대상에 다른 원본이 포함되어 있습니다.");
             bool local=Names.Equals(Path.GetPathRoot(src),dest.Root)&&!dest.Root.StartsWith(@"\\");
-            Scan(src,output,local,dest,ref needed);
+            cached.TryGetValue(src,out var metadata);
+            int first=plan.Count,dir=folders.Count,priorSkipped=skipped;
+            long before=total;
+            Scan(src,output,local,dest,ref needed,metadata,listed&&!existing.Contains(output),true);
+            if(!Input.Move&&skipped==priorSkipped&&folders.Count>dir&&folders[dir].Fresh&&plan.Count>first&&
+               (plan.Count-first>=64||total-before>=(64L<<20)||PreferRobocopy&&top.Count==1))
+                trees.Add(new(first,plan.Count-first,dir,folders.Count-dir,total-before));
         }
         if(dest.Free>=0&&needed>dest.Free)throw new IOException($"공간이 부족합니다. 추가 {(needed-dest.Free)/1048576d:N1} MB 필요");
         verify=(Input.Verify||Input.Move)&&plan.Any(e=>!e.Rename);
@@ -159,17 +193,32 @@ sealed class Transfer(Request request)
         if(Input.Mode=="max"&&!slow&&!big)maximum=Math.Min(12,cores);
         maximum=Math.Min(maximum,Math.Max(count,1));
         workers=Input.Mode=="max"?maximum:slow?1:Math.Min(maximum,big?2:12);
-        // 단일 대용량 NVMe 전송만 구간 병렬화한다. USB는 순차 전송을 유지한다.
+        // NVMe 단일 파일은 구간 병렬, USB는 파일 병렬로 처리한다.
         if(count==1&&(Input.Mode=="max"||!drives.ContainsKey(dest.Root))&&!slow&&dest.Type=="NVMe"&&drives.Values.All(d=>d.Type=="NVMe")&&
            Input.Mode!="quiet"&&Input.Limit==0&&cores>=4&&ram>=(4L<<30)&&plan[0].Size>=(128L<<20))
             lanes=cores>=8&&ram>=(8L<<30)?4:2;
-        if(count>1)plan.Sort((a,b)=>b.Size.CompareTo(a.Size));
+        direct=lanes>1&&!Input.Move&&dest.Format=="NTFS"&&!PreferRobocopy&&
+            (Input.Mode=="max"||plan[0].Size>=(3L<<30));
+        if(direct&&cores>=12&&ram>=(12L<<30))lanes=8;
+        devices=route;
+        usbTarget=dest.Type=="USB";
+        removable=usbTarget&&dest.Removable;
+        canLink=dest.Format=="NTFS"&&!dest.Root.StartsWith(@"\\");
+        if(usbTarget&&!Input.Move&&Input.Limit==0&&Input.Mode!="quiet"){
+            maximum=Math.Clamp(Math.Min(cores,count),1,Input.Mode=="max"?12:8);
+            workers=Math.Min(maximum,4);
+        }
+        if(!Input.Move&&!direct&&Input.Limit==0&&Input.Mode!="quiet"&&count>0){
+            int cap=Input.Mode=="max"&&(!slow||usbTarget)?32:usbTarget?(removable?4:8):slow?4:16;
+            roboThreads=Input.Mode=="robo32"?32:Math.Clamp(Math.Min(cores,(int)(ram/(512L<<20))),1,cap);
+        }
     }
-    void Scan(string src,string dst,bool local,Device dest,ref long needed,FileSystemInfo? info=null,bool fresh=false){
+    void Scan(string src,string dst,bool local,Device dest,ref long needed,FileSystemInfo? info=null,bool fresh=false,bool root=false){
         Checkpoint();
         var attr=info?.Attributes??File.GetAttributes(src);
         // 원본 트리의 링크는 열거하거나 대상에 재생성하지 않는다.
         if(attr.HasFlag(FileAttributes.ReparsePoint)){
+            if(root)throw new IOException("연결 폴더 및 온라인 전용 항목은 지원하지 않습니다. "+src);
             Skip(src,"연결 또는 재분석 지점");
             return;
         }
@@ -258,8 +307,13 @@ sealed class Transfer(Request request)
     static bool HasStreams(string path){
         var handle=FindFirstStreamW(Native(path),0,out var data,0);
         if(handle==-1){
-            if(Marshal.GetLastWin32Error() is 38 or 1 or 50)return false;
-            throw new Win32Exception(Marshal.GetLastWin32Error());
+            int error=Marshal.GetLastWin32Error();
+            if(error is 38 or 1 or 50)return false;
+            // exFAT may report ERROR_INVALID_PARAMETER instead of
+            // ERROR_NOT_SUPPORTED for FindFirstStreamW. Fail closed on NTFS.
+            if(error==87&&!path.StartsWith(@"\\")&&
+                new DriveInfo(Path.GetPathRoot(path)!).DriveFormat is "FAT" or "FAT32" or "exFAT")return false;
+            throw new Win32Exception(error);
         }
         try{
             do{
@@ -339,6 +393,56 @@ sealed class Transfer(Request request)
             bin.Send(path);
         }
     }
+    // Large independent NVMe transfers can saturate the system write cache.
+    // Read through Windows' cache but write aligned ranges directly. Leave
+    // other filesystems, USB drives and special streams on the usual paths.
+    bool WriteRanges(SafeFileHandle src,Entry e,string tmp,ref bool owned){
+        const int chunk=1<<20,alignment=4096;
+        const FileOptions noBuffering=(FileOptions)0x20000000;
+        long completed=0;
+        try{
+            using var dst=File.OpenHandle(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,
+                FileOptions.Asynchronous|noBuffering,e.Size);
+            owned=true;
+            RandomAccess.SetLength(dst,e.Size);
+            workers=lanes;route=devices+" · 구간 병렬";
+            long tail=-chunk;
+            Parallel.For(0,lanes,new ParallelOptions{CancellationToken=cancel.Token},i=>{
+                byte[] raw=GC.AllocateUninitializedArray<byte>(chunk+alignment,pinned:true);
+                long address=Marshal.UnsafeAddrOfPinnedArrayElement(raw,0).ToInt64();
+                var buffer=raw.AsSpan((int)(-address&(alignment-1)),chunk);
+                while(true){
+                    Checkpoint();
+                    long pos=Interlocked.Add(ref tail,chunk);
+                    if(pos>=e.Size)break;
+                    int size=(int)Math.Min(chunk,e.Size-pos),read=0;
+                    while(read<size){
+                        int n=RandomAccess.Read(src,buffer.Slice(read,size-read),pos+read);
+                        if(n==0)throw new EndOfStreamException();
+                        read+=n;
+                    }
+                    int padded=(size+alignment-1)&~(alignment-1);
+                    buffer.Slice(size,padded-size).Clear();
+                    RandomAccess.Write(dst,buffer[..padded],pos);
+                    Interlocked.Add(ref completed,size);
+                    Interlocked.Add(ref bytes,size);
+                }
+            });
+            if(RandomAccess.GetLength(dst)!=e.Size)RandomAccess.SetLength(dst,e.Size);
+            return true;
+        }catch(Exception ex) when(!cancel.IsCancellationRequested&&Unsupported(ex)){
+            if(owned){File.Delete(tmp);owned=false;}
+            Interlocked.Add(ref bytes,-completed);
+            route=devices+" · 버퍼 복사";
+            return false;
+        }
+        static bool Unsupported(Exception e)=>e switch{
+            AggregateException a=>a.Flatten().InnerExceptions.All(Unsupported),
+            IOException io=>(io.HResult&65535) is 1 or 50 or 87,
+            ArgumentException or NotSupportedException=>true,
+            _=>false
+        };
+    }
     void Copy(Entry e,Deletion.Fingerprint? expected=null){
         bool check=Input.Move||Input.Verify;
         // 새 소형 파일은 Windows의 덮어쓰기 금지 복사를 한 번만 호출한다.
@@ -373,6 +477,7 @@ sealed class Transfer(Request request)
                 if(lanes>1&&!streams&&File.GetAttributes(e.Src) is FileAttributes.Normal or FileAttributes.Archive){
                     using var src=File.OpenHandle(e.Src,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,FileOptions.Asynchronous);
                     if(RandomAccess.GetLength(src)!=e.Size)throw new IOException("원본 크기가 변경되었습니다.");
+                    if(!direct||!WriteRanges(src,e,tmp,ref owned))
                     using(var dst=File.OpenHandle(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,FileOptions.Asynchronous,e.Size)){
                         owned=true;RandomAccess.SetLength(dst,e.Size);
                         const int chunk=2*1024*1024;
@@ -410,7 +515,7 @@ sealed class Transfer(Request request)
                 if(check){
                     using var output=File.OpenRead(tmp);
                     byte[] srcHash=[],dstHash=[];
-                    if(Input.Move&&e.Size>=(8L<<20)&&Environment.ProcessorCount>=4){
+                    if(e.Size>=(8L<<20)&&Environment.ProcessorCount>=4){
                         Parallel.Invoke(()=>srcHash=Hash(guard!),()=>dstHash=Hash(output));
                     }else{srcHash=Hash(guard!);dstHash=Hash(output);}
                     if(!srcHash.SequenceEqual(dstHash))throw new IOException("SHA-256 불일치");

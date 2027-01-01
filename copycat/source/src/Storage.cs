@@ -3,7 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Copycat;
 
-record Device(string Root,string Type,bool Slow,long Free,string Format)
+record Device(string Root,string Type,bool Slow,long Free,string Format,bool Removable=false)
 {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr attr,uint mode,uint flags,IntPtr template);
@@ -30,7 +30,7 @@ record Device(string Root,string Type,bool Slow,long Free,string Format)
             else if(seek==true){kind="HDD";slow=true;}
             else if(seek==false&&!slow)kind="SSD";
         }
-        return new(root,kind,slow,disk.AvailableFreeSpace,disk.DriveFormat);
+        return new(root,kind,slow,disk.AvailableFreeSpace,disk.DriveFormat,disk.DriveType==DriveType.Removable);
     }
 }
 

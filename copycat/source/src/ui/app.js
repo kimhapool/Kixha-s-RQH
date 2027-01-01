@@ -37,7 +37,7 @@ const date=n=>{const d=new Date(n),z=x=>('0'+x).slice(-2);return d.getFullYear()
 const short=p=>p.split('\\').filter(Boolean).pop()||p;
 const collator=new Intl.Collator('ko',{numeric:true,sensitivity:'base'}),cmp=(a,b)=>collator.compare(a.name,b.name);
 let seq=0,requests=new Map(),jobs=[],info,pref,places=[],drives=[],cur,entries=[],sel=new Set(),anchor=-1,cursor=-1,back=[],forward=[],rev=0,loading=false,toastTimer,updateMsg='',mode='',pending,fetchId=0;
-const modes={auto:'자동 최적화',max:'최대 성능',quiet:'저부하'},conflicts={keep:'둘 다 유지',skip:'건너뛰기',replace:'덮어쓰기'},sorts={name:'이름순',date:'최근 수정순',size:'큰 파일순',type:'종류순'};
+const modes={auto:'자동 최적화',max:'최대 성능',robo:'Robocopy',robo32:'Robocopy /MT:32',quiet:'저부하'},conflicts={keep:'둘 다 유지',skip:'건너뛰기',replace:'덮어쓰기'},sorts={name:'이름순',date:'최근 수정순',size:'큰 파일순',type:'종류순'};
 const dlg=$('dialog'),files=$('files'),menu=$('menu');
 function rpc(cmd,args={},objects){
  return new Promise((resolve,reject)=>{
@@ -340,7 +340,7 @@ function renderJobs(){
   ${active?btn(j.paused?'Play':'Pause','',j.paused?'계속':'일시 정지','pause')+btn('X','','취소','cancel'):btn('FolderOpen','','대상 열기','visit')}</div>
   <div class="stat"><span class="cut" title="${esc(j.target)}">${j.move?'이동':'복사'} → ${esc(j.target)}</span></div>
   ${active?`<div class="meter"><em style="width:${pct}%"></em></div><small class="cut" style="display:block">${esc(j.current)}</small>`:''}
-  <div class="stat"><b class="blue">${speed}</b><span>${j.done} / ${j.files}개</span>${j.total?fmt(j.bytes)+' / '+fmt(j.total):''} ${active&&j.skipped?'건너뜀 '+j.skipped+'개':''} <span class="grow"></span>${rem||clock(j.elapsed)}</div>
+  <div class="stat"><b class="blue">${speed}</b><span>${active&&!j.done&&j.route.includes('Robocopy')?'총 ':j.done.toLocaleString()+' / '}${j.files.toLocaleString()}개</span>${j.total?fmt(j.bytes)+' / '+fmt(j.total):''} ${active&&j.skipped?'건너뜀 '+j.skipped+'개':''} <span class="grow"></span>${rem||clock(j.elapsed)}</div>
   <div class="stat"><small>${esc(j.route)} · 동시 ${j.workers}개 ${j.checked?' · SHA-256':''}</small><div class="grow"></div><small>${esc(j.date)}</small></div>
   ${!active&&j.skipped?`<details class="omissions" data-key="omit-${j.id}"><summary class="warn">건너뛴 항목 ${j.skipped.toLocaleString()}개</summary><div class="omitted scroll"></div><div class="pages flex"></div></details>`:''}
   ${err?`<details data-key="${j.id}" ${opened.includes(j.id)?'open':''}><summary class="warn">오류 ${j.failed}개</summary>${j.errors.map(e=>'<p>'+esc(e)+'</p>').join('')}</details>`:''}</div>`;

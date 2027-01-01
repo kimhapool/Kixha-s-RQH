@@ -75,6 +75,11 @@ partial class Tests {
         if(second!=null){
             string temporary=Directory.CreateDirectory(Path.Combine(second,Path.GetFileName(root))).FullName;
             try{
+                var copyOut=new Transfer(new([file],temporary,false,"keep",true,"robo32"));
+                copyOut.Run();
+                Assert(copyOut.Snapshot().Done==1&&File.ReadAllText(Path.Combine(temporary,Path.GetFileName(file)))=="v1","external Robocopy with verification");
+                copyOut.Journal!.Run();
+                Assert(!Directory.EnumerateFileSystemEntries(temporary).Any()&&File.ReadAllText(file)=="v1","external copy undo");
                 var across=Send([src,file],temporary,true);
                 across.Run();
                 Assert(Directory.Exists(Path.Combine(src,"nested","empty"))&&File.ReadAllText(file)=="v1"&&File.Exists(Path.Combine(src,"a"))&&!Directory.EnumerateFileSystemEntries(temporary).Any(),"cross volume move undo");

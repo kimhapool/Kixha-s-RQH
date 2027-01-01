@@ -43,7 +43,7 @@ partial class Tests {
         string Dir(string name)=>Directory.CreateDirectory(Path.Combine(root,name)).FullName;
         List<string> others=[];
         try{
-            TestJunctions(root);TestDeletion(root);TestUndo(root,args.FirstOrDefault(x=>x.EndsWith(@":\")));if(args.Contains("probe")){Probe.Run(root);return;} string src=Dir("자료"),dst=Dir("목적지");
+            TestJunctions(root);TestDeletion(root);TestRobocopy(root);TestUndo(root,args.FirstOrDefault(x=>x.EndsWith(@":\")));if(args.Contains("probe")){Probe.Run(root);return;} string src=Dir("자료"),dst=Dir("목적지");
             string file=src+@"\테스트.txt",dest=dst+@"\테스트.txt";
             File.WriteAllText(file,"원본");
             File.WriteAllText(dest,"대상");
