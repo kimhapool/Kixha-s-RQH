@@ -143,3 +143,13 @@ extern "C" Task offline_expand(void*){
  if(level<4&&count>=25){gc_expansion_set(level+1,nullptr);gc_box_set(count-25,nullptr);gc_save(nullptr);}
  return {nullptr,0};
 }
+
+// GameMapWave.OnVictory has finished changing the wave and rewards here.
+// Schedule the game's existing local save before returning to its epilogue.
+asm(".section .text.offline_victory,\"ax\"\n"
+    ".global offline_victory\n"
+    "offline_victory:\n"
+    "mov x0, xzr\n"
+    "bl gc_save\n"
+    "ldp x20, x19, [sp, #0x180]\n"
+    "b gc_victory_resume\n");
