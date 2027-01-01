@@ -1,0 +1,35 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NT-VPN</string>
+    <string name="status_connecting">서버 연결 중</string>
+    <string name="disconnect">연결 해제</string>
+    <string name="vpn_channel_id">ntvpn</string>
+    <string name="vpn_channel_name">VPN 연결</string>
+    <string name="vpn_active">NT-VPN</string>
+    <string name="interface_failed">VPN 인터페이스를 만들지 못했습니다.</string>
+    <string name="interface_permission_missing">VPN 권한이 필요합니다.</string>
+    <string name="notification_online">%1$s · 기기 %2$d대 연결됨</string>
+    <string name="error_not_connected">먼저 VPN에 연결하세요.</string>
+    <string name="peer_retries_queued">기기 %1$d대 재연결 중</string>
+    <string name="search_failed">검색 실패 · %1$s</string>
+    <string name="join_pending">%1$s · 관리자 승인 대기 중</string>
+    <string name="join_done">%1$s에 참가했습니다.</string>
+    <string name="create_done">네트워크 생성 완료 · %1$s</string>
+    <string name="join_failed">%1$s · %2$s</string>
+    <string name="leave_failed">%1$s · %2$s</string>
+    <string name="leave_done">%1$s에서 나왔습니다.</string>
+    <string name="delete_done">네트워크 삭제 완료 · %1$s</string>
+    <string name="settings_saved">설정을 저장했습니다.</string>
+    <string name="preferences_save_failed">설정을 저장하지 못했습니다.</string>
+    <string name="rename_reconnecting">기기 이름 변경 후 재연결 중</string>
+    <string name="config_limit">최대 %1$d개까지 저장할 수 있습니다.</string>
+    <string name="config_saved">配置已保存：%1$s</string>
+    <string name="batch_summary">참가 %1$d · 건너뜀 %2$d · 승인 대기 %3$d · 실패 %4$d</string>
+    <string name="identity_reset_done">기기 등록을 초기화했습니다.</string>
+    <string name="preferences_repaired">일부 설정을 복원했습니다.</string>
+    <string name="password_invalid">密码必须为 6–256 个字符，且不能包含控制字符。</string>
+    <string name="block_invalid">输入节点的 VPN IPv4 地址</string>
+    <string name="block_limit">隐蔽屏蔽最多支持 %1$d 个地址</string>
+    <string name="block_added">已对 %1$s 应用隐蔽屏蔽</string>
+    <string name="block_removed">已移除对 %1$s 的隐蔽屏蔽</string>
+</resources>
