@@ -19,6 +19,7 @@
         android:theme="@style/Theme.OpenRad">
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:theme="@style/Theme.OpenRad">

@@ -58,9 +58,9 @@ class VpnServiceDeclarationTest {
         @Suppress("DEPRECATION")
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
         assertEquals("com.kixha.ntvpn.debug", context.packageName)
-        assertEquals("1.0.0", pkg.versionName)
+        assertEquals("1.1.0", pkg.versionName)
         @Suppress("DEPRECATION")
-        assertEquals(1, pkg.versionCode)
+        assertEquals(2, pkg.versionCode)
     }
 
     @Test
